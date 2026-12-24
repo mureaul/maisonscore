@@ -1,0 +1,14 @@
+services:
+  maisonscore:
+    build: .
+    container_name: maisonscore
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+      - ~/.ssh/maisonscore:/run/ms_ssh:ro
+      - /home/orangepi/maisonscore:/host/maisonscore:ro
+    environment:
+      - TZ=Europe/Paris
+      - GIT_SSH_COMMAND=ssh -i /run/ms_ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new

@@ -10,23 +10,25 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "19.0.0"
+APP_VERSION = "19.0.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "maisonscore.db"
+HOST_PROJECT_DIR = Path(os.environ.get("MAISONSCORE_HOST_DIR", "/host/maisonscore"))
 STATIC_DIR = BASE_DIR / "static"
 
 logger = logging.getLogger("maisonscore")
@@ -246,6 +248,20 @@ def resolve_safe_backup_dir(raw_path: str) -> Path:
     return target
 
 
+def write_sqlite_snapshot(dest_file: Path) -> None:
+    dest_file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=str(dest_file.parent), suffix=".db.tmp", delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+    src = sqlite3.connect(str(DB_PATH), timeout=30.0)
+    dst = sqlite3.connect(str(tmp_path))
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    os.replace(tmp_path, dest_file)
+
+
 def run_db_backup_and_purge(
     backup_dir_raw: Optional[str] = None,
     keep_count: Optional[int] = None,
@@ -259,16 +275,8 @@ def run_db_backup_and_purge(
 
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         backup_file = backup_dir / f"maisonscore_{stamp}.db"
+        write_sqlite_snapshot(backup_file)
 
-        src = sqlite3.connect(str(DB_PATH), timeout=30.0)
-        dst = sqlite3.connect(str(backup_file))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
-
-        # Purge older backups
         backups = sorted(
             backup_dir.glob("maisonscore_*.db"),
             key=lambda p: p.stat().st_mtime,
@@ -342,7 +350,7 @@ def _build_authenticated_url(repo_url: str, token: str) -> str:
 
 def _run_git(args: list[str], cwd: Path, env: Optional[dict] = None) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", *args],
+        ["git", "-c", "safe.directory=*", *args],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -350,6 +358,54 @@ def _run_git(args: list[str], cwd: Path, env: Optional[dict] = None) -> subproce
         timeout=120,
         check=False,
     )
+
+
+def _should_ignore_project_entry(name: str, is_dir: bool) -> bool:
+    ignored_names = {
+        ".git",
+        "__pycache__",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".pytest_cache",
+        ".DS_Store",
+        ".env",
+        "github_repo",
+    }
+    if name in ignored_names:
+        return True
+    if not is_dir and name.endswith((
+        ".bak",
+        ".pyc",
+        ".pyo",
+        ".db",
+        ".db-journal",
+        ".db-wal",
+        ".db-shm",
+        ".sqlite",
+        ".sqlite3",
+    )):
+        return True
+    return False
+
+
+def _copy_project_tree(src_root: Path, dst_root: Path) -> int:
+    copied_entries = 0
+    for item in src_root.iterdir():
+        is_dir = item.is_dir()
+        if _should_ignore_project_entry(item.name, is_dir):
+            continue
+        target = dst_root / item.name
+        if is_dir:
+            def _ignore(_cur_dir: str, names: list[str]) -> set[str]:
+                return {n for n in names if _should_ignore_project_entry(n, (Path(_cur_dir) / n).is_dir())}
+
+            shutil.copytree(item, target, dirs_exist_ok=True, ignore=_ignore)
+            copied_entries += 1
+        else:
+            shutil.copy2(item, target)
+            copied_entries += 1
+    return copied_entries
 
 
 def run_github_source_backup(force: bool = False) -> dict:
@@ -392,7 +448,7 @@ def run_github_source_backup(force: bool = False) -> dict:
                 if local_repo.exists():
                     shutil.rmtree(local_repo)
                 clone_res = subprocess.run(
-                    ["git", "clone", "--branch", branch, auth_url, str(local_repo)],
+                    ["git", "-c", "safe.directory=*", "clone", "--branch", branch, auth_url, str(local_repo)],
                     env=env,
                     capture_output=True,
                     text=True,
@@ -400,7 +456,6 @@ def run_github_source_backup(force: bool = False) -> dict:
                     check=False,
                 )
                 if clone_res.returncode != 0:
-                    # Fallback: init empty repo with remote
                     local_repo.mkdir(parents=True, exist_ok=True)
                     _run_git(["init", "-b", branch], local_repo, env)
                     _run_git(["remote", "add", "origin", auth_url], local_repo, env)
@@ -423,28 +478,18 @@ def run_github_source_backup(force: bool = False) -> dict:
                         child.unlink()
             dest_dir.mkdir(parents=True, exist_ok=True)
 
-            # Copy source files (excluding data, venv, git, cache, db)
-            excluded_dirs = {"data", "__pycache__", ".git", ".venv", "venv", "node_modules", ".pytest_cache"}
-            excluded_exts = {".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".pyc"}
-            copied_files = 0
-            for item in BASE_DIR.iterdir():
-                if item.name in excluded_dirs:
-                    continue
-                if item.is_dir():
-                    shutil.copytree(
-                        item,
-                        dest_dir / item.name,
-                        ignore=shutil.ignore_patterns(*excluded_dirs, "*.pyc", "*.db*"),
-                    )
-                    copied_files += 1
-                elif item.suffix.lower() not in excluded_exts:
-                    shutil.copy2(item, dest_dir / item.name)
-                    copied_files += 1
+            source_root = HOST_PROJECT_DIR if HOST_PROJECT_DIR.exists() else BASE_DIR
+            copied_entries = _copy_project_tree(source_root, dest_dir)
+
+            snapshot_path = dest_dir / "db_snapshot" / "maisonscore_snapshot.db"
+            write_sqlite_snapshot(snapshot_path)
 
             manifest = {
                 "app": "MaisonScore",
                 "version": APP_VERSION,
+                "source_root": str(source_root),
                 "target_folder": target_folder,
+                "db_snapshot": "db_snapshot/maisonscore_snapshot.db",
                 "exported_at": datetime.now(timezone.utc).isoformat(),
             }
             (dest_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -459,7 +504,7 @@ def run_github_source_backup(force: bool = False) -> dict:
                 record_status(f"OK (aucun changement) — v{APP_VERSION}", synced_at=now_ts, version_val=APP_VERSION)
                 return {"ok": True, "no_changes": True, "version": APP_VERSION, "synced_at": now_ts}
 
-            commit_msg = f"chore(backup): MaisonScore v{APP_VERSION}"
+            commit_msg = f"chore(backup): MaisonScore v{APP_VERSION} + snapshot DB"
             commit_res = _run_git(["commit", "-m", commit_msg], local_repo, env)
             if commit_res.returncode != 0:
                 err = (commit_res.stderr or commit_res.stdout or "commit échoué").strip()
@@ -472,13 +517,19 @@ def run_github_source_backup(force: bool = False) -> dict:
                 record_status(f"Erreur push : {err}")
                 return {"ok": False, "detail": err}
 
-            record_status(f"OK — v{APP_VERSION} poussée vers {branch}/{target_folder}", synced_at=now_ts, version_val=APP_VERSION)
+            record_status(
+                f"OK — v{APP_VERSION} ({source_root}) + snapshot DB poussés vers {branch}/{target_folder}",
+                synced_at=now_ts,
+                version_val=APP_VERSION,
+            )
             return {
                 "ok": True,
                 "version": APP_VERSION,
+                "source_root": str(source_root),
                 "branch": branch,
                 "target_folder": target_folder,
-                "copied_entries": copied_files,
+                "copied_entries": copied_entries,
+                "db_snapshot": "db_snapshot/maisonscore_snapshot.db",
                 "synced_at": now_ts,
             }
         except Exception as exc:
@@ -1177,6 +1228,14 @@ def index() -> HTMLResponse:
     return HTMLResponse(content=(STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 
+@app.get("/favicon.ico")
+def favicon() -> Response:
+    icon_file = STATIC_DIR / "favicon.ico"
+    if icon_file.exists():
+        return FileResponse(icon_file, media_type="image/x-icon")
+    return Response(status_code=204)
+
+
 @app.get("/sw.js")
 def service_worker() -> FileResponse:
     return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
@@ -1271,7 +1330,7 @@ def run_github_backup_now_ep(force: bool = True, admin: sqlite3.Row = Depends(re
     return result
 
 
-# --- Endpoints existants (conservés et alignés v19.0.0) ---
+# --- Endpoints existants ---
 @app.get("/api/settings")
 def get_settings(user: sqlite3.Row = Depends(get_current_user)) -> dict:
     conn = get_conn()
