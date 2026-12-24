@@ -4,6 +4,7 @@ __pycache__/
 *.bak
 data/
 *.db
+!db_snapshot/maisonscore_snapshot.db
 *.sqlite
 *.sqlite-journal
 *.sqlite-wal
