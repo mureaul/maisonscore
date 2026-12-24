@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MaisonScore" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
+  <link rel="apple-touch-icon" href="/static/icon.svg" />
+  <title>MaisonScore v19.0.0</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8;
+      --accent: #10b981; --accent-dark: #059669;
+      --amber: #f59e0b; --danger: #ef4444; --blue: #3b82f6;
+      --icon-size: 28px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      padding-bottom: max(40px, env(safe-area-inset-bottom));
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    header {
+      background: #0b1120; border-bottom: 1px solid var(--border);
+      padding: 12px 16px; display: flex; flex-wrap: wrap;
+      justify-content: space-between; align-items: center; gap: 10px;
+      position: sticky; top: 0; z-index: 20;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 1.2rem; font-weight: 700; color: var(--accent); }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; display: block; flex-shrink: 0; }
+    .brand span { color: var(--text); }
+    .header-user { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    select, input, textarea, button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 0.92rem; min-height: 38px;
+      font-family: inherit;
+    }
+    textarea { width: 100%; min-height: 108px; resize: vertical; line-height: 1.4; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; }
+    input[type="color"] { padding: 2px; width: 44px; height: 38px; min-height: 38px; cursor: pointer; }
+    input[type="range"] { padding: 0; min-height: 24px; accent-color: var(--accent); cursor: pointer; }
+    button { cursor: pointer; font-weight: 600; transition: 0.15s; touch-action: manipulation; }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #052e16; border: none; }
+    button.primary:hover:not(:disabled) { background: var(--accent-dark); color: #fff; }
+    button.check-btn {
+      min-width: 58px; height: 34px; padding: 0 11px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 0.86rem; font-weight: 800; line-height: 1; white-space: nowrap;
+    }
+    button.task-validate-btn {
+      width: 100%; height: 100%; min-height: 76px; padding: 8px 10px;
+      border-radius: 12px; display: inline-flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1px;
+      font-size: 1.24rem; font-weight: 800; line-height: 1.05; text-align: center;
+      letter-spacing: -0.02em;
+    }
+    button.task-validate-btn.primary-soft {
+      background: rgba(16, 185, 129, 0.16); color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.42);
+    }
+    button.task-validate-btn.primary-soft:hover:not(:disabled) {
+      background: rgba(16, 185, 129, 0.28); color: #ecfdf5; border-color: rgba(16, 185, 129, 0.7);
+    }
+    button.task-validate-btn.due-today-btn {
+      background: rgba(245, 158, 11, 0.16); color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+    button.task-validate-btn.due-today-btn:hover:not(:disabled) {
+      background: rgba(245, 158, 11, 0.28); color: #fef3c7; border-color: rgba(245, 158, 11, 0.75);
+    }
+    button.task-validate-btn.overdue-btn {
+      background: rgba(239, 68, 68, 0.16); color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.48);
+    }
+    button.task-validate-btn.overdue-btn:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.28); color: #fee2e2; border-color: rgba(239, 68, 68, 0.78);
+    }
+    button.task-validate-btn.pending-btn {
+      background: rgba(148, 163, 184, 0.12); color: var(--muted);
+      border: 1px solid rgba(148, 163, 184, 0.3); font-size: 1.05rem;
+    }
+    button.task-validate-btn small { font-size: 0.76rem; font-weight: 700; opacity: 0.85; letter-spacing: 0.02em; }
+    button.amber { background: var(--amber); color: #451a03; border: none; }
+    button.secondary { background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 6px 10px; font-size: 0.82rem; min-height: 32px; }
+    button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); padding: 6px 10px; font-size: 0.82rem; min-height: 32px; }
+    button.danger-solid { background: var(--danger); color: #fff; border: none; }
+    button.preset { padding: 6px 10px; font-size: 0.8rem; background: var(--bg); color: var(--muted); min-height: 34px; }
+    button.icon-action {
+      width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 1.05rem; line-height: 1;
+      background: var(--bg); color: var(--text); border: 1px solid var(--border); flex-shrink: 0;
+    }
+    button.icon-action:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
+    button.icon-star {
+      width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 1.1rem; line-height: 1;
+      background: rgba(245, 158, 11, 0.16); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.55); flex-shrink: 0;
+    }
+    button.icon-star:hover:not(:disabled) { background: var(--amber); color: #451a03; }
+    .toolbar-btn-group { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .icon-action svg, .icon-star svg { width: 17px; height: 17px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-star svg { fill: currentColor; stroke-width: 1.5; }
+    button.icon-plus {
+      width: 34px; height: 34px; min-height: 34px; padding: 0; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 1.25rem; line-height: 1;
+      background: var(--accent); color: #052e16; border: none; flex-shrink: 0;
+    }
+    button.save-btn {
+      width: 34px; height: 34px; min-height: 34px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--bg); color: var(--muted); border: 1px solid var(--border); flex-shrink: 0;
+    }
+    button.save-btn.dirty:not(:disabled) {
+      background: rgba(16, 185, 129, 0.18); color: var(--accent); border-color: var(--accent);
+    }
+    .icon-save { width: 15px; height: 15px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    .entity-icon {
+      width: var(--icon-size); height: var(--icon-size);
+      min-width: var(--icon-size); min-height: var(--icon-size);
+      border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+      background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border); color: var(--accent); flex-shrink: 0;
+    }
+    .entity-icon.avatar { border-radius: 999px; color: #f8fafc; overflow: hidden; }
+    .entity-icon.challenge { color: var(--amber); background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.45); }
+    .entity-icon svg { width: 70%; height: 70%; display: block; }
+    .entity-icon.avatar svg { width: 92%; height: 92%; }
+
+    .challenge-row {
+      display: grid; grid-template-columns: 64px minmax(0, 1fr) auto;
+      gap: 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--border);
+    }
+    .challenge-row:last-child { border-bottom: none; }
+    .challenge-hero { --icon-size: 60px; }
+    .challenge-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .challenge-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .challenge-pct { font-size: 0.86rem; font-weight: 800; color: var(--amber); white-space: nowrap; }
+    .challenge-bar-wrap { background: var(--bg); border-radius: 999px; height: 9px; overflow: hidden; border: 1px solid rgba(148, 163, 184, 0.2); }
+    .challenge-bar { height: 100%; background: linear-gradient(90deg, var(--amber), var(--accent)); transition: width 0.3s; }
+    .challenge-sub { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); flex-wrap: wrap; }
+
+    .planner-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .planner-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .planner-filters select { min-height: 34px; height: 34px; font-size: 0.8rem; max-width: 260px; }
+    .schedule-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+      gap: 10px;
+      max-height: 520px;
+      overflow-y: auto;
+      padding: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .slot-cell {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      text-align: left;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.15s, background 0.15s;
+      min-height: 118px;
+    }
+    .slot-cell:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.12); transform: translateY(-1px); }
+    .slot-cell.is-current { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.45); }
+    .slot-cell.is-explicit { background: rgba(124, 58, 237, 0.11); border-color: rgba(168, 85, 247, 0.55); }
+    .slot-cell.is-matched { border-color: var(--amber); box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.55); }
+    .slot-cell.is-dimmed { opacity: 0.35; }
+    .slot-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .slot-key { font-weight: 800; font-size: 0.88rem; color: var(--text); }
+    .slot-count {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 800;
+      background: rgba(245, 158, 11, 0.18); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.45);
+    }
+    .slot-count.multi { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border-color: #a855f7; }
+    .slot-sub { font-size: 0.7rem; color: var(--muted); }
+    .slot-names { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+    .slot-name-item { font-size: 0.74rem; color: var(--text); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slot-footer { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+
+    .modal-checklist { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; margin-top: 10px; }
+    .modal-check-item {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+    }
+    .modal-check-item.checked { border-color: var(--accent); background: rgba(16, 185, 129, 0.12); }
+    .modal-check-item input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; accent-color: var(--accent); cursor: pointer; }
+
+    .library-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+    .library-tile {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      text-align: center; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .library-tile:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.08); }
+    .library-tile span { font-size: 0.74rem; color: var(--muted); line-height: 1.2; }
+    .library-tile .slug { font-size: 0.66rem; color: #64748b; font-family: ui-monospace, monospace; }
+
+    .icon-picker {
+      display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+      max-height: 184px; overflow-y: auto; padding: 6px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px; width: 100%;
+    }
+    .icon-option {
+      width: 46px; height: 46px; min-height: 46px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 9px;
+    }
+    .icon-option.selected { border-color: var(--accent); background: rgba(16, 185, 129, 0.18); box-shadow: 0 0 0 1px var(--accent); }
+
+    nav.tabs {
+      display: flex; gap: 8px; padding: 12px 16px; max-width: 1080px; margin: 0 auto;
+      overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    nav.tabs::-webkit-scrollbar { display: none; }
+    nav.tabs button { background: transparent; border: 1px solid var(--border); color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+    nav.tabs button.active { background: var(--card); color: var(--accent); border-color: var(--accent); }
+
+    .subtabs {
+      display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px;
+      padding: 6px; background: var(--card-2); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .subtabs button { min-height: 32px; padding: 5px 11px; font-size: 0.83rem; background: transparent; color: var(--muted); border: 1px solid transparent; }
+    .subtabs button.active { background: var(--card); color: var(--accent); border-color: var(--accent); }
+
+    main { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .card.compact-card { padding: 13px 14px; margin-bottom: 12px; }
+    .card h2 { font-size: 1.05rem; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .card-title-left { display: inline-flex; align-items: center; gap: 8px; }
+    .card-title-actions { display: inline-flex; align-items: center; gap: 6px; }
+    .card-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 auto; }
+
+    .score-big { font-size: 2.2rem; font-weight: 800; color: var(--accent); }
+    .progress-wrap { background: var(--bg); border-radius: 999px; height: 12px; overflow: hidden; margin: 10px 0; }
+    .progress-bar { height: 100%; background: linear-gradient(90deg, var(--accent), var(--amber)); transition: width 0.3s; }
+
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+    .badge.admin { border-color: var(--accent); color: var(--accent); }
+    .badge.parent { border-color: var(--blue); color: var(--blue); }
+    .badge.enfant, .badge.pending, .badge.todo-now, .badge.bonus-kid { border-color: var(--amber); color: var(--amber); }
+    .badge.todo-now { background: rgba(245, 158, 11, 0.14); font-weight: 700; }
+    .badge.overdue { border-color: var(--danger); color: #fca5a5; background: rgba(239, 68, 68, 0.14); font-weight: 700; }
+    .badge.done { border-color: var(--accent); color: var(--accent); }
+    .badge.pref { border-color: #a855f7; color: #d8b4fe; }
+    .badge.rejected { border-color: var(--danger); color: var(--danger); }
+
+    button.badge-toggle { padding: 5px 11px; border-radius: 999px; font-size: 0.78rem; background: var(--bg); color: var(--muted); border: 1px solid var(--border); min-height: 32px; }
+    button.badge-toggle.active { background: rgba(16, 185, 129, 0.16); color: var(--accent); border-color: var(--accent); }
+
+    .zone-groups { display: flex; flex-direction: column; gap: 14px; }
+    .zone-group { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .zone-group.has-overdue { border-color: rgba(239, 68, 68, 0.55); }
+    .zone-group.has-today:not(.has-overdue) { border-color: rgba(245, 158, 11, 0.55); }
+    .zone-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 11px 14px; background: rgba(15, 23, 42, 0.55);
+      border-bottom: 1px solid var(--border); cursor: pointer; user-select: none;
+    }
+    .zone-header-left { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 0.98rem; flex-wrap: wrap; }
+    .zone-caret { color: var(--muted); font-size: 0.85rem; transition: transform 0.2s; }
+    .zone-group.collapsed .zone-caret { transform: rotate(-90deg); }
+    .zone-group.collapsed .zone-header { border-bottom: none; }
+    .zone-group.collapsed .zone-items { display: none; }
+    .zone-items { padding: 0 14px; }
+
+    .level-groups { display: flex; flex-direction: column; gap: 16px; }
+    .level-group { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .level-group.has-overdue { border-color: rgba(239, 68, 68, 0.65); }
+    .level-group.has-today:not(.has-overdue) { border-color: rgba(245, 158, 11, 0.6); }
+    .level-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 12px 14px; background: rgba(11, 17, 32, 0.85);
+      border-bottom: 1px solid var(--border); cursor: pointer; user-select: none;
+    }
+    .level-header-left { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.02rem; flex-wrap: wrap; }
+    .level-caret { color: var(--accent); font-size: 0.9rem; transition: transform 0.2s; }
+    .level-group.collapsed .level-caret { transform: rotate(-90deg); }
+    .level-group.collapsed .level-header { border-bottom: none; }
+    .level-group.collapsed .level-body { display: none; }
+    .level-body { padding: 12px; }
+
+    .task-row {
+      padding: 12px 0; border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 64px minmax(0, 1fr) auto 84px;
+      gap: 12px;
+      align-items: center;
+    }
+    .task-row.role-child {
+      grid-template-columns: 64px minmax(0, 1fr) 84px;
+    }
+    .task-row:last-child { border-bottom: none; }
+    .task-row.overdue { border-left: 3px solid var(--danger); padding-left: 10px; margin-left: -10px; }
+    .task-row.due-today { border-left: 3px solid var(--amber); padding-left: 10px; margin-left: -10px; }
+    .task-hero-icon {
+      height: 100%; min-height: 76px; border-radius: 12px;
+      background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border); color: var(--accent);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .task-row.overdue .task-hero-icon { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+    .task-row.due-today .task-hero-icon { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
+    .task-hero-icon svg { width: 38px; height: 38px; display: block; }
+    .task-col-title { display: flex; flex-direction: column; justify-content: center; gap: 5px; min-width: 0; }
+    .task-title { font-weight: 700; font-size: 1.06rem; line-height: 1.3; word-break: break-word; }
+    .task-row.role-child .task-title { font-size: 1.12rem; }
+    .task-title.editable { cursor: pointer; transition: color 0.15s; }
+    .task-title.editable:hover { color: var(--blue); text-decoration: underline; }
+    .task-meta-sub { font-size: 0.78rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .task-col-badges { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 4px; flex-shrink: 0; }
+    .task-col-badges .badge { white-space: nowrap; }
+    .due-overdue { color: #fca5a5; font-weight: 700; }
+    .due-today-text { color: #fcd34d; font-weight: 700; }
+
+    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+    .list-item:last-child { border-bottom: none; }
+    .item-main { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; }
+    .item-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .item-meta { font-size: 0.8rem; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    .value-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--bg); }
+    .value-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background 0.14s; }
+    .value-row:last-child { border-bottom: none; }
+    .value-row:hover { background: rgba(59, 130, 246, 0.12); }
+    .value-row.static { cursor: default; }
+    .value-row.static:hover { background: transparent; }
+    .value-row-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 0.92rem; font-weight: 600; }
+    .value-row-sub { color: var(--muted); font-size: 0.82rem; font-weight: 500; }
+    .value-row-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .value-row-val { font-weight: 800; color: var(--accent); font-size: 0.88rem; }
+    .value-row-chevron { color: var(--muted); font-size: 0.95rem; }
+
+    .bonus-setting-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+    .bonus-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1 1 320px; }
+    .bonus-controls input[type="range"] { flex: 1 1 180px; }
+    .bonus-controls input[type="number"] { width: 92px; text-align: right; font-weight: 700; }
+
+    .form-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: flex-start; }
+    .form-row input, .form-row select { flex: 1 1 150px; min-width: 0; height: 38px; max-height: 38px; }
+    .field-label { font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; }
+    .field-label input:not([type="color"]):not([type="checkbox"]),
+    .field-label select { width: 100%; height: 38px; min-height: 38px; max-height: 38px; padding: 7px 10px; }
+
+    .period-btns { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+    .period-btns button { flex: 1 1 90px; }
+    .period-btns button.active { background: var(--accent); color: #052e16; border-color: var(--accent); }
+
+    .pref-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+    .pref-chip { background: var(--bg); border: 1px solid #4c1d95; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; justify-content: space-between; }
+
+    .chart-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 6px; }
+    .chart-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 10px; font-size: 0.8rem; color: var(--muted); }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-dot { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+    .legend-ghost { width: 11px; height: 11px; border-radius: 3px; border: 1.5px dashed #94a3b8; background: rgba(148, 163, 184, 0.14); display: inline-block; }
+    .legend-dash { width: 18px; border-top: 2px dashed var(--amber); display: inline-block; }
+
+    .hidden { display: none !important; }
+    #loginView { max-width: 400px; margin: 60px auto; padding: 0 16px; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; padding: 14px; backdrop-filter: blur(4px); overflow-y: auto;
+    }
+    .modal-box {
+      background: linear-gradient(160deg, #1e293b 0%, #0f172a 100%);
+      border: 2px solid var(--accent); border-radius: 18px; padding: 22px 20px;
+      max-width: 560px; width: 100%; text-align: center;
+      box-shadow: 0 20px 50px rgba(16, 185, 129, 0.25);
+      animation: popIn 0.22s ease-out; max-height: 92dvh; overflow-y: auto;
+    }
+    .modal-box.edit-box { text-align: left; border-color: var(--blue); box-shadow: 0 20px 50px rgba(59, 130, 246, 0.25); }
+    .modal-box.add-box { text-align: left; border-color: var(--accent); box-shadow: 0 20px 50px rgba(16, 185, 129, 0.25); }
+    .modal-box .form-row { margin-top: 8px; gap: 8px 10px; align-items: flex-end; }
+    .modal-box input:not([type="color"]):not([type="checkbox"]),
+    .modal-box select { height: 38px; min-height: 38px; max-height: 38px; padding: 7px 10px; }
+    @keyframes popIn { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .modal-emoji { display: inline-flex; justify-content: center; margin-bottom: 10px; --icon-size: 64px; }
+    .modal-title { font-size: 1.25rem; font-weight: 800; color: var(--accent); margin-bottom: 8px; }
+    .modal-msg { font-size: 0.96rem; color: var(--text); line-height: 1.45; margin-bottom: 16px; }
+    .modal-pts { display: inline-block; background: rgba(16, 185, 129, 0.15); color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 5px 14px; font-weight: 800; font-size: 1.05rem; margin-bottom: 18px; }
+    .modal-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+    .modal-footer-right { display: flex; gap: 8px; margin-left: auto; }
+
+    .svg-preview-box {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); margin-top: 8px;
+    }
+    .svg-status { font-size: 0.78rem; color: var(--muted); }
+    .svg-status.ok { color: var(--accent); font-weight: 600; }
+    .svg-status.err { color: #fca5a5; font-weight: 600; }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; left: auto;
+      background: var(--accent); color: #052e16; padding: 10px 16px;
+      border-radius: 8px; font-weight: 700; opacity: 0; transition: opacity 0.25s;
+      pointer-events: none; z-index: 150;
+    }
+    .toast.show { opacity: 1; }
+
+    @media (max-width: 640px) {
+      header { padding: 10px 12px; }
+      .brand { font-size: 1.08rem; }
+      #userLabel { display: none; }
+      nav.tabs { padding: 10px 12px; gap: 6px; }
+      nav.tabs button { padding: 8px 11px; font-size: 0.85rem; }
+      main { padding: 0 12px; }
+      .card { padding: 14px; border-radius: 10px; margin-bottom: 12px; }
+      .score-big { font-size: 1.9rem; }
+      .card-toolbar { width: 100%; justify-content: flex-start; }
+      .card-toolbar select { flex: 1 1 auto; }
+      .challenge-row { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; }
+      .challenge-hero { --icon-size: 50px; }
+      .challenge-row .item-actions { grid-column: 1 / -1; justify-content: flex-end; }
+      .schedule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .task-row { grid-template-columns: 52px minmax(0, 1fr) auto 72px; gap: 8px; }
+      .task-row.role-child { grid-template-columns: 52px minmax(0, 1fr) 72px; }
+      .task-hero-icon { min-height: 70px; }
+      .task-hero-icon svg { width: 30px; height: 30px; }
+      .task-title { font-size: 1rem; }
+      .task-row.role-child .task-title { font-size: 1.06rem; }
+      .task-col-badges .badge { font-size: 0.66rem; padding: 2px 6px; }
+      button.task-validate-btn { min-height: 70px; padding: 6px 6px; font-size: 1.08rem; }
+      .list-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
+      .form-row { flex-direction: column; align-items: stretch; }
+      .form-row input:not([type="color"]):not([type="checkbox"]),
+      .form-row select, .form-row textarea, .form-row button, .field-label {
+        flex: none; width: 100%; max-width: none !important;
+      }
+      .modal-backdrop { align-items: flex-end; padding: 0; }
+      .modal-box { border-radius: 18px 18px 0 0; max-width: 100%; max-height: 90dvh; }
+      .toast { left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom)); text-align: center; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="loginView">
+  <div class="card">
+    <h2 style="justify-content:center;font-size:1.4rem;margin-bottom:18px;">
+      <span class="brand"><img src="/static/icon.svg" alt="" />Maison<span>Score</span></span>
+    </h2>
+    <div style="display:flex;flex-direction:column;gap:12px;">
+      <select id="loginName"></select>
+      <input id="loginPassword" type="password" placeholder="Mot de passe" />
+      <button type="button" class="primary" onclick="doLogin()">Se connecter</button>
+      <p id="loginError" style="color:var(--danger);font-size:0.85rem;text-align:center;"></p>
+    </div>
+    <p class="item-meta" style="margin-top:16px;justify-content:center;text-align:center;">
+      Comptes initiaux : Ludovic (admin123) • Parent (parent123) • Enfant (enfant123)
+    </p>
+  </div>
+</div>
+
+<div id="appView" class="hidden">
+  <header>
+    <div class="brand"><img src="/static/icon.svg" alt="MaisonScore" />Maison<span>Score</span></div>
+    <div class="header-user">
+      <span id="headerAvatar"></span>
+      <span id="userLabel" style="font-size:0.9rem;"></span>
+      <span id="userRoleBadge" class="badge"></span>
+      <button type="button" class="danger" onclick="doLogout()">Déconnexion</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="mainTabs">
+    <button type="button" class="active" data-tab="dashboard">Challenge</button>
+    <button type="button" data-tab="tasks">Planning</button>
+    <button type="button" data-tab="history">Historique</button>
+    <button type="button" data-tab="admin" id="tabBtnAdmin" class="hidden">Paramètres</button>
+  </nav>
+
+  <main>
+    <section id="tab-dashboard">
+      <div class="period-btns">
+        <button type="button" class="active" data-period="week">Hebdo</button>
+        <button type="button" data-period="month">Mensuel</button>
+        <button type="button" data-period="year">Annuel</button>
+      </div>
+
+      <div class="card hidden" id="pendingCard" style="border-color:var(--amber);">
+        <h2 style="color:var(--amber);">Actions enfants à valider</h2>
+        <div id="pendingList"></div>
+      </div>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Score familial</h2>
+          <div class="score-big" id="familyScore">0 pts</div>
+          <div class="progress-wrap"><div class="progress-bar" id="familyBar" style="width:0%"></div></div>
+          <div class="item-meta" id="potentialBreakdownText"></div>
+          <div class="item-meta" id="nextRewardText"></div>
+        </div>
+        <div class="card">
+          <h2>Classement</h2>
+          <div id="leaderboard"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Nos challenges</span>
+          <span class="badge" id="dashboardScheduleBadge"></span>
+        </h2>
+        <div id="rewardsList"></div>
+      </div>
+    </section>
+
+    <section id="tab-tasks" class="hidden">
+      <div class="card hidden" id="prefsCard" style="border-color:#7c3aed;">
+        <h2 style="color:#d8b4fe;">⭐ Tes tâches favorites</h2>
+        <p class="item-meta" style="margin-bottom:10px;">Tâches récurrentes actives ayant atteint le seuil de réalisation :</p>
+        <div id="prefsList" class="pref-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>À faire par niveau &amp; zone</span>
+          <div class="card-toolbar">
+            <select id="filterPeriod" style="font-size:0.82rem;padding:6px 10px;" title="Filtrer par période (inclut les tâches en retard)">
+              <option value="all">Toutes périodes</option>
+              <option value="today">Aujourd'hui</option>
+              <option value="week">Cette semaine</option>
+              <option value="next7">Les 7 prochains jours</option>
+              <option value="month">Ce mois</option>
+              <option value="next30">Les 30 prochains jours</option>
+              <option value="quarter">Ce trimestre</option>
+              <option value="year">Cette année</option>
+            </select>
+            <select id="filterZone" style="font-size:0.82rem;padding:6px 10px;"></select>
+            <select id="sortTasks" style="font-size:0.82rem;padding:6px 10px;" title="Trier les tâches">
+              <option value="due">Tri : Échéance</option>
+              <option value="points_desc">Tri : Points ↓</option>
+              <option value="points_asc">Tri : Points ↑</option>
+              <option value="frequency">Tri : Fréquence</option>
+              <option value="title">Tri : Titre</option>
+            </select>
+            <button type="button" class="badge-toggle hidden" id="outOfSeasonBadge" onclick="toggleOutOfSeason()">Hors période</button>
+            <div class="toolbar-btn-group">
+              <button type="button" class="icon-action" id="toggleAllZonesBtn" title="Tout déplier" aria-label="Tout déplier" onclick="toggleAllZones()"></button>
+              <button type="button" class="icon-star" id="openInitiativeBtn" title="Déclarer une initiative personnelle" aria-label="Initiative" onclick="openInitiativeModal()">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2.5 14.9 8.7 21.7 9.6 16.7 14.3 18 21 12 17.8 6 21 7.3 14.3 2.3 9.6 9.1 8.7 12 2.5"/></svg>
+              </button>
+              <button type="button" class="icon-plus hidden" id="toggleAddTaskBtn" title="Ajouter une tâche" onclick="openAddTask()">+</button>
+            </div>
+          </div>
+        </h2>
+        <div id="tasksList" class="level-groups"></div>
+      </div>
+    </section>
+
+    <section id="tab-history" class="hidden">
+      <div class="card">
+        <h2>
+          <span>Scores mensuels (-6 mois / +24 mois)</span>
+          <button type="button" class="secondary hidden" id="captureSnapshotBtn" onclick="captureCurrentMonthSnapshot()">Figer mois courant</button>
+        </h2>
+        <div id="monthlyChartLegend" class="chart-legend"></div>
+        <div id="monthlyChartWrap" class="chart-wrap"></div>
+      </div>
+
+      <div class="card">
+        <h2><span>Challenges atteints</span></h2>
+        <div id="claimsList"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Historique de la période</span>
+          <button type="button" class="badge-toggle" id="mineOnlyBadge" onclick="toggleMineOnly()">Mon historique</button>
+        </h2>
+        <div id="historyList"></div>
+      </div>
+    </section>
+
+    <section id="tab-admin" class="hidden">
+      <div class="subtabs" id="adminSubtabs">
+        <button type="button" class="active" data-sub="all">Tout</button>
+        <button type="button" data-sub="tasks">Tâches</button>
+        <button type="button" data-sub="members">Membres</button>
+        <button type="button" data-sub="bonus">Bonus potentiel</button>
+        <button type="button" data-sub="levels">Niveaux</button>
+        <button type="button" data-sub="zones">Zones</button>
+        <button type="button" data-sub="frequencies">Fréquences &amp; seuils</button>
+        <button type="button" data-sub="rewards">Challenges</button>
+        <button type="button" data-sub="library">Bibliothèques</button>
+        <button type="button" data-sub="maintenance">Maintenance &amp; sauvegardes</button>
+      </div>
+
+      <div class="card compact-card" data-admin-group="tasks">
+        <h2>
+          <span class="card-title-left">Toutes les tâches (édition modale) <span class="badge" id="adminTasksCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une tâche" onclick="openAddTask()">+</button></span>
+        </h2>
+        <div class="planner-toolbar" style="margin-bottom:10px;">
+          <div class="planner-filters" style="flex:1;">
+            <input id="adminTaskSearch" placeholder="Rechercher une tâche..." oninput="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;max-width:260px;" />
+            <select id="adminTaskZoneFilter" onchange="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;">
+              <option value="">Toutes les zones</option>
+            </select>
+            <select id="adminTaskStatusFilter" onchange="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;">
+              <option value="all">Actives &amp; inactives</option>
+              <option value="active">Actives uniquement</option>
+              <option value="inactive">Inactives uniquement</option>
+            </select>
+          </div>
+        </div>
+        <div id="adminTasksList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="members">
+        <h2>
+          <span class="card-title-left">Membres, Memoji, couleurs &amp; mots de passe <span class="badge" id="membersCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un membre" onclick="openMetaModal('member', 'create')">+</button></span>
+        </h2>
+        <div id="membersList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="bonus">
+        <h2>
+          <span class="card-title-left">Pondération bonus enfant dans le potentiel <span class="badge bonus-kid" id="bonusPercentBadge">100%</span></span>
+        </h2>
+        <div class="bonus-setting-row">
+          <p class="item-meta" style="flex:1 1 280px;margin-top:0;">
+            Potentiel = somme des scores de base (sans bonus enfant) + <strong>X %</strong> de la somme des bonus enfant sur la période.
+          </p>
+          <div class="bonus-controls">
+            <input id="bonusPercentRange" type="range" min="0" max="100" step="5" value="100" oninput="syncBonusPercent('range')" />
+            <input id="bonusPercentInput" type="number" min="0" max="100" step="1" value="100" oninput="syncBonusPercent('input')" />
+            <button type="button" class="primary" onclick="saveBonusPotentialPercent()">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="levels">
+        <h2>
+          <span class="card-title-left">Niveaux (triés par index croissant) <span class="badge" id="levelsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un niveau" onclick="openMetaModal('level', 'create')">+</button></span>
+        </h2>
+        <div id="levelsList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="zones">
+        <h2>
+          <span class="card-title-left">Zones &amp; affectation aux niveaux <span class="badge" id="zonesCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une zone" onclick="openMetaModal('zone', 'create')">+</button></span>
+        </h2>
+        <div id="zonesList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="frequencies">
+        <h2>
+          <span class="card-title-left">Fréquences &amp; seuils de favoris (triées par nb de jours) <span class="badge" id="freqsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une fréquence" onclick="openMetaModal('frequency', 'create')">+</button></span>
+        </h2>
+        <div id="frequenciesList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="rewards">
+        <h2>
+          <span class="card-title-left">Catalogue des challenges (% du potentiel planifié) <span class="badge" id="rewardsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un challenge" onclick="openMetaModal('reward', 'create')">+</button></span>
+        </h2>
+        <div id="adminRewardsList" class="value-list"></div>
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <div class="planner-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:0.96rem;">Grille de planification des challenges (+2 ans)</strong>
+              <span class="badge" id="plannerPlannedBadge">0 manuels</span>
+            </div>
+            <div class="planner-filters">
+              <div class="period-btns" style="margin-bottom:0;" id="plannerPeriodBtns">
+                <button type="button" class="active" data-planner-period="week" onclick="setPlannerPeriod('week')">Hebdo</button>
+                <button type="button" data-planner-period="month" onclick="setPlannerPeriod('month')">Mensuel</button>
+                <button type="button" data-planner-period="year" onclick="setPlannerPeriod('year')">Annuel</button>
+              </div>
+              <select id="plannerRewardFilter" onchange="renderSchedulePlanner()">
+                <option value="">Tous les challenges</option>
+              </select>
+              <select id="plannerFilterMode" onchange="renderSchedulePlanner()">
+                <option value="all">Tous les modes</option>
+                <option value="explicit">Manuel uniquement</option>
+                <option value="default">Alternance défaut</option>
+              </select>
+            </div>
+          </div>
+          <div id="schedulePlannerGrid" class="schedule-grid"></div>
+        </div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="library">
+        <h2>
+          <span class="card-title-left">Bibliothèque d'icônes — Tâches ménagères &amp; entretien <span class="badge" id="choreLibCount">0</span></span>
+          <button type="button" class="icon-plus" title="Ajouter une icône de tâche" onclick="openIconModal('chore', 'create')">+</button>
+        </h2>
+        <div id="choreLibraryGrid" class="library-grid"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="library">
+        <h2>
+          <span class="card-title-left">Bibliothèque d'icônes — Challenges &amp; récompenses <span class="badge" id="challengeLibCount">0</span></span>
+          <button type="button" class="icon-plus" title="Ajouter une icône de challenge" onclick="openIconModal('challenge', 'create')">+</button>
+        </h2>
+        <div id="challengeLibraryGrid" class="library-grid"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="library">
+        <h2>
+          <span class="card-title-left">Bibliothèque d'avatars — Memoji &amp; 3D <span class="badge" id="avatarLibCount">0</span></span>
+          <button type="button" class="icon-plus" title="Ajouter un avatar Memoji" onclick="openIconModal('avatar', 'create')">+</button>
+        </h2>
+        <div id="avatarLibraryGrid" class="library-grid"></div>
+      </div>
+
+      <!-- Sauvegarde & purge base de données (Admin uniquement) -->
+      <div class="card compact-card admin-only-card" style="border-color:var(--blue);" data-admin-group="maintenance">
+        <h2 style="color:var(--blue);">
+          <span class="card-title-left">Sauvegarde &amp; purge base de données <span class="badge">SQLite</span></span>
+        </h2>
+        <div class="form-row">
+          <label class="field-label">Activation
+            <select id="dbBackupEnabled">
+              <option value="1">Activée</option>
+              <option value="0">Désactivée</option>
+            </select>
+          </label>
+          <label class="field-label">Fréquence
+            <select id="dbBackupFreq">
+              <option value="manual">Manuelle</option>
+              <option value="hourly">Toutes les heures</option>
+              <option value="daily">Quotidienne</option>
+              <option value="weekly">Hebdomadaire</option>
+              <option value="monthly">Mensuelle</option>
+            </select>
+          </label>
+          <label class="field-label">Sauvegardes à garder
+            <input id="dbBackupKeep" type="number" min="1" max="365" value="14" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field-label" style="flex:1 1 100%;">Chemin du dossier de sauvegarde
+            <input id="dbBackupPath" placeholder="/var/lib/maisonscore/backups" />
+          </label>
+        </div>
+        <div class="form-row" style="justify-content:space-between;align-items:center;">
+          <span class="item-meta" id="dbBackupLastRun">Dernière sauvegarde : —</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="secondary" onclick="runDbBackupNow()">Sauvegarder &amp; purger</button>
+            <button type="button" class="primary" onclick="saveDbBackupSettings()">Enregistrer</button>
+          </div>
+        </div>
+        <div id="dbBackupList" class="value-list" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- Sauvegarde code source vers GitHub (Admin uniquement) -->
+      <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="maintenance">
+        <h2 style="color:var(--accent);">
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.0.0</span></span>
+        </h2>
+        <div class="form-row">
+          <label class="field-label">Sauvegarde GitHub
+            <select id="ghBackupEnabled">
+              <option value="0">Désactivée</option>
+              <option value="1">Activée</option>
+            </select>
+          </label>
+          <label class="field-label">Déclenchement auto
+            <select id="ghAutoOnVersion">
+              <option value="1">À chaque nouvelle version</option>
+              <option value="0">Manuel uniquement</option>
+            </select>
+          </label>
+          <label class="field-label">Branche
+            <input id="ghBranch" value="main" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field-label">URL du dépôt GitHub
+            <input id="ghRepoUrl" placeholder="https://github.com/ludovic/maisonscore-backups.git" />
+          </label>
+          <label class="field-label">Dossier à créer dans le dépôt
+            <input id="ghTargetFolder" placeholder="maisonscore" />
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="field-label">Dossier clone local
+            <input id="ghLocalDir" placeholder="/opt/maisonscore/data/github_repo" />
+          </label>
+          <label class="field-label">Token PAT (optionnel si SSH/credential)
+            <input id="ghToken" type="password" placeholder="Laisser vide pour conserver" autocomplete="off" />
+          </label>
+        </div>
+        <div class="form-row" style="justify-content:space-between;align-items:center;">
+          <span class="item-meta" id="ghBackupStatus">Statut : —</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="amber" onclick="runGithubBackupNow()">Synchroniser vers GitHub</button>
+            <button type="button" class="primary" onclick="saveGithubBackupSettings()">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card compact-card admin-only-card" style="border-color:var(--danger);" data-admin-group="maintenance">
+        <h2 style="color:var(--danger);">Maintenance de l'historique</h2>
+        <p class="item-meta" style="margin-bottom:10px;">Supprime définitivement toutes les entrées d'historique et remet les compteurs de score à zéro.</p>
+        <button type="button" class="danger-solid" onclick="purgeHistory()">Purger tout l'historique</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="scheduleCellModal" class="modal-backdrop hidden" onclick="closeScheduleCellModal()">
+  <div class="modal-box edit-box" onclick="event.stopPropagation()">
+    <h2 id="cellModalTitle" style="color:var(--accent);margin-bottom:4px;">Itération</h2>
+    <div class="item-meta" id="cellModalSub" style="margin-bottom:10px;"></div>
+    <p class="item-meta">Cochez un ou plusieurs challenges associables pour cette période (laisser vide pour revenir à l'alternance par défaut) :</p>
+    <div id="cellModalChecklist" class="modal-checklist"></div>
+    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+      <strong style="font-size:0.86rem;color:var(--amber);">Ajouter un challenge hors catalogue (pour cette itération uniquement)</strong>
+      <div class="form-row" style="margin-top:6px;">
+        <input id="customCellLabel" placeholder="Ex: Sortie parc / crêpes maison" />
+        <input id="customCellPercent" type="number" min="1" max="300" step="5" value="80" style="max-width:90px;" title="Objectif (%)" />
+        <button type="button" class="amber" onclick="addCustomChallengeToCell()">+ Ajouter</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="secondary" onclick="resetCellToDefault()">Alternance défaut</button>
+        <button type="button" class="secondary" onclick="repeatCellAhead(4)">Reconduire ×4</button>
+      </div>
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeScheduleCellModal()">Annuler</button>
+        <button type="button" class="primary" onclick="saveScheduleCellModal()">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="iconModal" class="modal-backdrop hidden" onclick="closeIconModal()">
+  <div class="modal-box edit-box" onclick="event.stopPropagation()">
+    <h2 id="iconModalTitle" style="color:var(--blue);margin-bottom:12px;">Icône</h2>
+    <input type="hidden" id="iconModalId" /><input type="hidden" id="iconModalKind" /><input type="hidden" id="iconModalMode" />
+    <div class="form-row">
+      <label class="field-label">Identifiant (slug)<input id="iconSlugInput" placeholder="ex: mop_pro ou memoji_9" /></label>
+      <label class="field-label">Libellé<input id="iconLabelInput" placeholder="ex: Serpillière" /></label>
+    </div>
+    <div class="form-row">
+      <label class="field-label" style="flex:1 1 100%;">Code SVG obligatoire (&lt;svg viewBox="0 0 24 24"&gt;...&lt;/svg&gt;)
+        <textarea id="iconSvgInput" oninput="previewIconSvg()" placeholder='<svg viewBox="0 0 24 24"><path d="..." fill="none" stroke="currentColor" stroke-width="2"/></svg>'></textarea>
+      </label>
+    </div>
+    <div class="svg-preview-box">
+      <div id="iconSvgPreview" style="--icon-size:52px;"></div>
+      <div><div id="iconSvgStatus" class="svg-status">Format SVG requis</div><div class="item-meta">Balises script/iframe/object et événements on* interdits.</div></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="danger hidden" id="iconDeleteBtn" onclick="deleteIconFromModal()">Supprimer</button>
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeIconModal()">Annuler</button>
+        <button type="button" class="primary" onclick="saveIconModal()">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="metaModal" class="modal-backdrop hidden" onclick="closeMetaModal()">
+  <div class="modal-box edit-box" onclick="event.stopPropagation()">
+    <h2 id="metaModalTitle" style="color:var(--blue);margin-bottom:12px;">Édition</h2>
+    <input type="hidden" id="metaKind" /><input type="hidden" id="metaMode" /><input type="hidden" id="metaId" /><input type="hidden" id="metaOrigKey" /><input type="hidden" id="metaIconValue" />
+    <div class="form-row" id="metaNameRow"><label class="field-label">Nom <input id="metaNameInput" oninput="syncMetaModalDirty()" /></label></div>
+    <div class="form-row" id="metaOrderRow"><label class="field-label">Index de tri (ordre croissant) <input id="metaOrderInput" type="number" min="0" step="1" placeholder="Ex: 0, 1, 2..." oninput="syncMetaModalDirty()" /></label></div>
+    <div class="form-row" id="metaLevelRow"><label class="field-label">Niveau <select id="metaLevelSelect" onchange="syncMetaModalDirty()"></select></label></div>
+    <div class="form-row" id="metaDaysRow">
+      <label class="field-label">Intervalle en jours (vide = unique) <input id="metaDaysInput" type="number" min="1" placeholder="Ex: 7" oninput="syncMetaModalDirty()" /></label>
+      <label class="field-label">Seuil favoris (min. réalisations) <input id="metaThresholdInput" type="number" min="1" max="999" placeholder="Ex: 3" oninput="syncMetaModalDirty()" /></label>
+    </div>
+    <div class="form-row" id="metaMemberRow">
+      <label class="field-label">Rôle<select id="metaMemberRole" onchange="syncMetaModalDirty()"><option value="enfant">Enfant</option><option value="parent">Parent</option><option value="admin">Admin</option></select></label>
+      <label class="field-label" style="flex:0 0 auto;">Couleur<input id="metaMemberColor" type="color" value="#a855f7" onchange="renderMetaIconPicker();syncMetaModalDirty();" /></label>
+    </div>
+    <div class="form-row" id="metaMemberPassRow"><label class="field-label" id="metaMemberPassLabel">Mot de passe <input id="metaMemberPass" type="password" placeholder="Min. 4 caractères" autocomplete="new-password" oninput="syncMetaModalDirty()" /></label></div>
+    <div class="form-row" id="metaRewardRow">
+      <label class="field-label">Période<select id="metaRewardPeriod" onchange="syncMetaModalDirty()"><option value="week">Hebdo</option><option value="month">Mensuel</option><option value="year">Annuel</option></select></label>
+      <label class="field-label">Objectif (%)<input id="metaRewardPercent" type="number" min="1" max="300" step="5" value="80" oninput="syncMetaModalDirty()" /></label>
+    </div>
+    <div class="form-row" id="metaIconRow"><label class="field-label" style="flex:1 1 100%;"><span id="metaIconLabel">Icône</span><div id="metaIconPicker" class="icon-picker"></div></label></div>
+    <div class="modal-footer">
+      <button type="button" class="danger hidden" id="metaDeleteBtn" onclick="deleteMetaFromModal()">Supprimer</button>
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeMetaModal()">Annuler</button>
+        <button type="button" class="save-btn" id="metaSaveBtn" title="Enregistrer" disabled onclick="saveMetaModal()"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="addTaskModal" class="modal-backdrop hidden" onclick="closeAddTask()">
+  <div class="modal-box add-box" onclick="event.stopPropagation()">
+    <h2 style="color:var(--accent);margin-bottom:12px;">Ajouter une tâche au planning</h2>
+    <input type="hidden" id="newTaskIcon" value="broom" />
+    <div class="form-row"><label class="field-label">Titre <input id="newTaskTitle" placeholder="Ex: Sortir les poubelles" /></label></div>
+    <div class="form-row">
+      <label class="field-label">Zone <select id="newTaskZone"></select></label>
+      <label class="field-label">Fréquence <select id="newTaskFreq"></select></label>
+    </div>
+    <div class="form-row">
+      <label class="field-label">Points <input id="newTaskPoints" type="number" min="5" step="5" value="20" /></label>
+      <label class="field-label">Bonus enfant <input id="newTaskBonus" type="number" min="0" step="5" value="5" /></label>
+      <label class="field-label">Échéance <input id="newTaskDue" type="date" /></label>
+    </div>
+    <div class="form-row">
+      <label class="field-label">Période du <input id="newTaskStartDate" type="date" /></label>
+      <label class="field-label">au <input id="newTaskEndDate" type="date" /></label>
+    </div>
+    <div class="form-row"><label class="field-label" style="flex:1 1 100%;">Icône ménagère / entretien<div id="newTaskIconPicker" class="icon-picker"></div></label></div>
+    <div class="form-row" style="flex-direction:row;flex-wrap:wrap;">
+      <button class="preset" type="button" onclick="setWindowPreset('01-01','12-31')">Toute l'année</button>
+      <button class="preset" type="button" onclick="setWindowPreset('05-01','09-30')">Piscine</button>
+      <button class="preset" type="button" onclick="setWindowPreset('10-01','03-31')">Hiver</button>
+    </div>
+    <div class="form-row" style="justify-content:flex-end;margin-top:16px;">
+      <button type="button" class="secondary" onclick="closeAddTask()">Annuler</button>
+      <button type="button" class="primary" onclick="addTask()">Ajouter</button>
+    </div>
+  </div>
+</div>
+
+<div id="editTaskModal" class="modal-backdrop hidden" onclick="closeEditTask()">
+  <div class="modal-box edit-box" onclick="event.stopPropagation()">
+    <h2 style="color:var(--blue);margin-bottom:12px;">Modifier la tâche planifiée</h2>
+    <input type="hidden" id="editTaskId" /><input type="hidden" id="editTaskIcon" value="broom" />
+    <div class="form-row"><label class="field-label">Titre <input id="editTaskTitle" /></label></div>
+    <div class="form-row">
+      <label class="field-label">Zone <select id="editTaskZone"></select></label>
+      <label class="field-label">Fréquence <select id="editTaskFreq"></select></label>
+    </div>
+    <div class="form-row">
+      <label class="field-label">Points <input id="editTaskPoints" type="number" min="5" step="5" /></label>
+      <label class="field-label">Bonus enfant <input id="editTaskBonus" type="number" min="0" step="5" /></label>
+      <label class="field-label">Échéance <input id="editTaskDue" type="date" /></label>
+    </div>
+    <div class="form-row">
+      <label class="field-label">Du <input id="editTaskStartDate" type="date" /></label>
+      <label class="field-label">au <input id="editTaskEndDate" type="date" /></label>
+    </div>
+    <div class="form-row"><label class="field-label" style="flex:1 1 100%;">Icône ménagère / entretien<div id="editTaskIconPicker" class="icon-picker"></div></label></div>
+    <div class="form-row"><label class="item-meta" style="cursor:pointer;"><input type="checkbox" id="editTaskActive" /> Active</label></div>
+    <div class="modal-footer">
+      <button type="button" class="danger" id="editTaskDeleteBtn" onclick="deleteTaskFromModal()">Supprimer</button>
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeEditTask()">Annuler</button>
+        <button type="button" class="primary" onclick="saveEditTask()">Enregistrer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="initiativeModal" class="modal-backdrop hidden" onclick="closeInitiativeModal()">
+  <div class="modal-box add-box" style="border-color:var(--amber);box-shadow:0 20px 50px rgba(245,158,11,0.2);" onclick="event.stopPropagation()">
+    <h2 style="color:var(--amber);margin-bottom:8px;">⭐ Déclarer une initiative personnelle</h2>
+    <p class="item-meta" style="margin-bottom:12px;">
+      Le score est calculé automatiquement selon le temps passé (<strong>1 pt / minute</strong>).
+    </p>
+    <div class="form-row">
+      <label class="field-label" style="flex:1 1 100%;">Description de l'initiative
+        <input id="initTitle" placeholder="Ex: Aider à ranger les courses" />
+      </label>
+    </div>
+    <div class="form-row">
+      <label class="field-label">Temps passé (minutes)
+        <input id="initMinutes" type="number" min="5" step="5" value="20" oninput="updateInitPreview()" />
+      </label>
+    </div>
+    <div class="form-row" style="margin-top:10px;flex-direction:row;flex-wrap:wrap;">
+      <button type="button" class="preset" onclick="setInitMin(10)">10 min</button>
+      <button type="button" class="preset" onclick="setInitMin(20)">20 min</button>
+      <button type="button" class="preset" onclick="setInitMin(30)">30 min</button>
+      <button type="button" class="preset" onclick="setInitMin(60)">1 heure</button>
+    </div>
+    <div class="modal-footer">
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeInitiativeModal()">Annuler</button>
+        <button type="button" class="amber" onclick="submitInitiative()">Envoyer (+<span id="initPtsPreview">20</span> pts)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="celebrateModal" class="modal-backdrop hidden" onclick="closeCelebrate()">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="modal-emoji" id="celEmoji"></div>
+    <div class="modal-title" id="celTitle">Bravo !</div>
+    <div class="modal-msg" id="celMsg"></div>
+    <div class="modal-pts" id="celPts"></div>
+    <div><button type="button" class="primary" onclick="closeCelebrate()">Super, merci !</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  let token = localStorage.getItem('ms_token') || '';
+  let currentUser = null;
+  let currentPeriod = 'week';
+  let plannerPeriod = 'week';
+  let activeModalSlotKey = '';
+  let scheduleData = { rewards: [], slots: [], current_key: '' };
+  let currentAdminSub = 'all';
+  let includeOutOfSeason = false;
+  let taskPeriodFilter = 'all';
+  let mineOnly = false;
+  let childBonusPotentialPercent = 100;
+  let levels = [], zones = [], frequencies = [], tasks = [], adminTasks = [], prefs = [], membersAdmin = [], rewardsAdmin = [];
+  let iconLibrary = { chore: [], challenge: [], avatar: [] };
+  let metaSnapshot = null, hierarchyInitialized = false;
+  const collapsedLevels = new Set(), collapsedZones = new Set();
+  let visibleLevelKeys = [], visibleZoneKeys = [];
+
+  const PERIOD_LABELS = { week: 'Hebdo', month: 'Mensuel', year: 'Annuel' };
+  const PERIOD_ORDER = { week: 1, month: 2, year: 3 };
+  const SAVE_ICON_SVG = `<svg class="icon-save" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>`;
+  const EXPAND_ALL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 8 12 3 17 8"></polyline><polyline points="7 16 12 21 17 16"></polyline></svg>`;
+  const COLLAPSE_ALL_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="7 3 12 8 17 3"></polyline><polyline points="7 21 12 16 17 21"></polyline></svg>`;
+
+  function isChildUser() { return currentUser && currentUser.role === 'enfant'; }
+  function isAdultUser() { return currentUser && (currentUser.role === 'admin' || currentUser.role === 'parent'); }
+  function getTaskDisplayPoints(task) {
+    const base = Number(task.points || 0);
+    const bonus = isChildUser() ? Number(task.child_bonus || 0) : 0;
+    return base + bonus;
+  }
+  function formatShortDate(isoStr) {
+    if (!isoStr) return '';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr).slice(0, 10);
+    return d.toLocaleDateString('fr-FR', { dateStyle: 'short' });
+  }
+  function formatShortDateTime(isoStr) {
+    if (!isoStr) return '—';
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr);
+    return d.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+  }
+
+  function syncBonusPercent(source) {
+    const rangeEl = document.getElementById('bonusPercentRange');
+    const inputEl = document.getElementById('bonusPercentInput');
+    const raw = source === 'range' ? parseInt(rangeEl.value, 10) : parseInt(inputEl.value, 10);
+    const clamped = Number.isNaN(raw) ? 0 : Math.max(0, Math.min(100, raw));
+    rangeEl.value = String(clamped);
+    inputEl.value = String(clamped);
+    document.getElementById('bonusPercentBadge').textContent = `${clamped}%`;
+  }
+  async function loadSettings() {
+    const s = await api('/api/settings');
+    childBonusPotentialPercent = Math.max(0, Math.min(100, parseInt(s.child_bonus_potential_percent, 10) || 0));
+    document.getElementById('bonusPercentRange').value = String(childBonusPotentialPercent);
+    document.getElementById('bonusPercentInput').value = String(childBonusPotentialPercent);
+    document.getElementById('bonusPercentBadge').textContent = `${childBonusPotentialPercent}%`;
+  }
+  async function saveBonusPotentialPercent() {
+    const raw = parseInt(document.getElementById('bonusPercentInput').value, 10);
+    const pct = Number.isNaN(raw) ? 0 : Math.max(0, Math.min(100, raw));
+    try {
+      await api('/api/settings', { method: 'PUT', body: JSON.stringify({ child_bonus_potential_percent: pct }) });
+      childBonusPotentialPercent = pct;
+      showToast(`Pondération bonus enfant enregistrée (${pct}%)`);
+      await Promise.all([loadDashboard(), loadSchedulePlanner()]);
+      if (!document.getElementById('tab-history').classList.contains('hidden')) await loadMonthlyChart();
+    } catch (e) { showToast(e.message); }
+  }
+
+  function getLibraryList(variant) {
+    const list = variant === 'avatar' ? (iconLibrary.avatar || [])
+      : variant === 'challenge' ? (iconLibrary.challenge || [])
+      : (iconLibrary.chore || []);
+    return [...list].sort((a, b) => (a.label || '').localeCompare(b.label || '', 'fr', { sensitivity: 'base' }));
+  }
+  function getIconDef(key, variant) {
+    const list = getLibraryList(variant);
+    const found = list.find(i => i.slug === key);
+    if (found) return { label: found.label, svg: found.svg_body, slug: found.slug };
+    if (list.length) return { label: list[0].label, svg: list[0].svg_body, slug: list[0].slug };
+    return { label: key || 'Icône', svg: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/>', slug: key };
+  }
+  let _svgIdSeq = 0;
+  function uniquifySvgDefs(svgBody) {
+    const prefix = `msvg_${++_svgIdSeq}_`;
+    const ids = new Set();
+    let out = String(svgBody || '').replace(/\bid="([^"]+)"/g, (_, id) => {
+      ids.add(id);
+      return `id="${prefix}${id}"`;
+    });
+    if (ids.size > 0) {
+      out = out.replace(/url\(#([^)]+)\)/g, (m, id) => ids.has(id) ? `url(#${prefix}${id})` : m);
+    }
+    return out;
+  }
+  function renderEntityIcon(key, variant = 'chore', color = '') {
+    const def = getIconDef(key, variant);
+    const svgBody = uniquifySvgDefs(def.svg);
+    const styleAttr = variant === 'avatar' && color ? `style="background:${escapeHtml(color)}2b;border-color:${escapeHtml(color)};color:${escapeHtml(color)};"` : '';
+    return `<span class="entity-icon ${variant}" ${styleAttr} title="${escapeHtml(def.label)}" aria-hidden="true"><svg viewBox="0 0 24 24">${svgBody}</svg></span>`;
+  }
+  function renderTaskHeroIcon(key, title = '') {
+    const def = getIconDef(key, 'chore');
+    return `<div class="task-hero-icon" title="${escapeHtml(def.label)} — ${escapeHtml(title)}" aria-hidden="true"><svg viewBox="0 0 24 24">${def.svg}</svg></div>`;
+  }
+  async function loadIconLibrary() {
+    const rows = await api('/api/icons');
+    const byLabel = (a, b) => (a.label || '').localeCompare(b.label || '', 'fr', { sensitivity: 'base' });
+    iconLibrary = {
+      chore: rows.filter(r => r.kind === 'chore').sort(byLabel),
+      challenge: rows.filter(r => r.kind === 'challenge').sort(byLabel),
+      avatar: rows.filter(r => r.kind === 'avatar').sort(byLabel),
+    };
+  }
+  function renderLibrariesAdmin() {
+    const renderGrid = (containerId, badgeId, variant) => {
+      const list = getLibraryList(variant);
+      document.getElementById(badgeId).textContent = list.length;
+      document.getElementById(containerId).innerHTML = list.map(item => `
+        <div class="library-tile" onclick="openIconModal('${variant}', 'edit', ${item.id})" title="Modifier ${escapeHtml(item.label)}">
+          ${renderEntityIcon(item.slug, variant, variant === 'avatar' ? '#38bdf8' : '')}
+          <span>${escapeHtml(item.label)}</span><span class="slug">${escapeHtml(item.slug)}</span>
+        </div>
+      `).join('');
+    };
+    renderGrid('choreLibraryGrid', 'choreLibCount', 'chore');
+    renderGrid('challengeLibraryGrid', 'challengeLibCount', 'challenge');
+    renderGrid('avatarLibraryGrid', 'avatarLibCount', 'avatar');
+  }
+  function validateSvgClient(rawSvg) {
+    const text = (rawSvg || '').trim();
+    if (!text) return { ok: false, msg: 'Format SVG obligatoire' };
+    if (/<(script|iframe|object|embed|foreignobject|link|meta)\b|on[a-z]+\s*=|javascript\s*:/i.test(text)) return { ok: false, msg: 'SVG rejeté : balise ou événement interdit' };
+    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+    const svg = doc.documentElement;
+    if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) return { ok: false, msg: 'SVG XML invalide' };
+    const viewBox = (svg.getAttribute('viewBox') || '').trim();
+    if (!viewBox) return { ok: false, msg: 'Attribut viewBox obligatoire (ex: 0 0 24 24)' };
+    const body = svg.innerHTML.trim();
+    if (!body) return { ok: false, msg: 'Le <svg> ne contient aucun tracé' };
+    return { ok: true, msg: `SVG valide (viewBox="${viewBox}")`, viewBox, body };
+  }
+  function previewIconSvg() {
+    const raw = document.getElementById('iconSvgInput').value;
+    const kind = document.getElementById('iconModalKind').value || 'chore';
+    const res = validateSvgClient(raw);
+    const statusEl = document.getElementById('iconSvgStatus');
+    const prevEl = document.getElementById('iconSvgPreview');
+    if (res.ok) {
+      statusEl.textContent = res.msg; statusEl.className = 'svg-status ok';
+      prevEl.innerHTML = `<span class="entity-icon ${kind}" style="width:52px;height:52px;"><svg viewBox="${escapeHtml(res.viewBox)}">${res.body}</svg></span>`;
+    } else {
+      statusEl.textContent = res.msg; statusEl.className = 'svg-status err';
+      prevEl.innerHTML = `<span class="entity-icon ${kind}" style="width:52px;height:52px;opacity:0.4;"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>`;
+    }
+  }
+  function openIconModal(kind, mode, id = null) {
+    const item = mode === 'edit' ? getLibraryList(kind).find(x => x.id === id) : null;
+    document.getElementById('iconModalKind').value = kind; document.getElementById('iconModalMode').value = mode; document.getElementById('iconModalId').value = id ?? '';
+    document.getElementById('iconModalTitle').textContent = mode === 'create' ? `Nouvelle icône (${kind})` : `Modifier — ${item?.label || ''}`;
+    const slugInput = document.getElementById('iconSlugInput'); slugInput.value = item ? item.slug : ''; slugInput.disabled = mode === 'edit';
+    document.getElementById('iconLabelInput').value = item ? item.label : '';
+    document.getElementById('iconSvgInput').value = item ? `<svg viewBox="0 0 24 24">${item.svg_body}</svg>` : '<svg viewBox="0 0 24 24"></svg>';
+    document.getElementById('iconDeleteBtn').classList.toggle('hidden', mode !== 'edit');
+    previewIconSvg(); document.getElementById('iconModal').classList.remove('hidden');
+  }
+  function closeIconModal() { document.getElementById('iconModal').classList.add('hidden'); }
+  async function saveIconModal() {
+    const kind = document.getElementById('iconModalKind').value, mode = document.getElementById('iconModalMode').value, id = document.getElementById('iconModalId').value;
+    const slug = document.getElementById('iconSlugInput').value.trim().toLowerCase(), label = document.getElementById('iconLabelInput').value.trim(), svg = document.getElementById('iconSvgInput').value;
+    const check = validateSvgClient(svg);
+    if (!check.ok) { showToast(check.msg); return; }
+    try {
+      if (mode === 'create') { await api('/api/icons', { method: 'POST', body: JSON.stringify({ kind, slug, label, svg }) }); showToast('Icône ajoutée'); }
+      else { await api(`/api/icons/${id}`, { method: 'PUT', body: JSON.stringify({ label, svg }) }); showToast('Icône mise à jour'); }
+      closeIconModal(); await loadIconLibrary(); renderLibrariesAdmin(); await loadDashboard(); await loadTasks();
+    } catch (e) { showToast(e.message); }
+  }
+  async function deleteIconFromModal() {
+    const id = document.getElementById('iconModalId').value; if (!id) return;
+    try { await api(`/api/icons/${id}`, { method: 'DELETE' }); showToast('Icône supprimée'); closeIconModal(); await loadIconLibrary(); renderLibrariesAdmin(); await loadMembers(); await loadDashboard(); await loadTasks(); }
+    catch (e) { showToast(e.message); }
+  }
+  function renderIconPicker(containerId, hiddenInputId, variant, color = '', onSelect = null) {
+    const list = getLibraryList(variant);
+    const fallbackKey = list[0]?.slug || (variant === 'avatar' ? 'memoji_1' : 'trophy');
+    const current = document.getElementById(hiddenInputId).value || fallbackKey;
+    const el = document.getElementById(containerId);
+    el.innerHTML = list.map(item => `<button type="button" class="icon-option ${item.slug === current ? 'selected' : ''}" title="${escapeHtml(item.label)}" data-icon-key="${escapeHtml(item.slug)}">${renderEntityIcon(item.slug, variant, color)}</button>`).join('');
+    el.querySelectorAll('.icon-option').forEach(btn => btn.addEventListener('click', () => {
+      document.getElementById(hiddenInputId).value = btn.dataset.iconKey;
+      renderIconPicker(containerId, hiddenInputId, variant, color, onSelect);
+      if (onSelect) onSelect();
+    }));
+  }
+  function renderMetaIconPicker() {
+    const kind = document.getElementById('metaKind').value;
+    renderIconPicker('metaIconPicker', 'metaIconValue', kind === 'member' ? 'avatar' : 'challenge', kind === 'member' ? document.getElementById('metaMemberColor').value : '#f59e0b', syncMetaModalDirty);
+  }
+
+  const ZONE_QUIPS = {
+    'Piscine': ["Le bassin brille autant que ta motivation !", "Alerte : l'eau est officiellement prête pour la baignade !"],
+    'Extérieur': ["Même le voisin va être jaloux du jardin !", "Mission plein air accomplie avec brio !"],
+    'Intérieur': ["La maison respire le propre grâce à toi !", "Efficacité niveau ninja du rangement !"],
+    'Technique': ["Chef ingénieur de la maison, opération réussie !", "Encore une panne évitée grâce à ton anticipation !"],
+    'Initiative': ["L'esprit d'équipe incarné !", "Bonus de légende pour cette belle initiative !"]
+  };
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function escapeHtml(str) { return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function setWindowPreset(startMmdd, endMmdd) { const yr = new Date().getFullYear(); document.getElementById('newTaskStartDate').value = `${yr}-${startMmdd}`; document.getElementById('newTaskEndDate').value = `${yr}-${endMmdd}`; }
+  function openAddTask() {
+    document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0];
+    if (!document.getElementById('newTaskStartDate').value) setWindowPreset('01-01', '12-31');
+    document.getElementById('newTaskIcon').value = getLibraryList('chore')[0]?.slug || 'broom';
+    renderIconPicker('newTaskIconPicker', 'newTaskIcon', 'chore');
+    document.getElementById('addTaskModal').classList.remove('hidden'); document.getElementById('newTaskTitle').focus();
+  }
+  function closeAddTask() { document.getElementById('addTaskModal').classList.add('hidden'); }
+  function toggleLevelCollapse(levelKey) { if (collapsedLevels.has(levelKey)) collapsedLevels.delete(levelKey); else collapsedLevels.add(levelKey); renderTasks(); }
+  function toggleZoneCollapse(zoneName) { if (collapsedZones.has(zoneName)) collapsedZones.delete(zoneName); else collapsedZones.add(zoneName); renderTasks(); }
+  function toggleAllZones() {
+    if (!visibleLevelKeys.length && !visibleZoneKeys.length) return;
+    const allCollapsed = visibleLevelKeys.every(l => collapsedLevels.has(l)) && visibleZoneKeys.every(z => collapsedZones.has(z));
+    if (allCollapsed) { collapsedLevels.clear(); collapsedZones.clear(); }
+    else { visibleLevelKeys.forEach(l => collapsedLevels.add(l)); visibleZoneKeys.forEach(z => collapsedZones.add(z)); }
+    renderTasks();
+  }
+  function syncToggleAllButton() {
+    const btn = document.getElementById('toggleAllZonesBtn');
+    if (!btn) return;
+    const allCollapsed = visibleLevelKeys.every(l => collapsedLevels.has(l)) && visibleZoneKeys.every(z => collapsedZones.has(z));
+    const label = allCollapsed ? 'Tout déplier' : 'Tout replier';
+    btn.innerHTML = allCollapsed ? EXPAND_ALL_SVG : COLLAPSE_ALL_SVG;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+  function syncToggleBadges() {
+    const isAdmin = currentUser && currentUser.role === 'admin';
+    document.getElementById('outOfSeasonBadge').classList.toggle('hidden', !isAdmin);
+    document.getElementById('outOfSeasonBadge').classList.toggle('active', includeOutOfSeason);
+    document.getElementById('mineOnlyBadge').classList.toggle('active', mineOnly);
+    document.getElementById('captureSnapshotBtn').classList.toggle('hidden', !isAdmin);
+  }
+  function toggleOutOfSeason() { includeOutOfSeason = !includeOutOfSeason; syncToggleBadges(); loadTasks(); }
+  function openInitiativeModal() {
+    updateInitPreview();
+    document.getElementById('initiativeModal').classList.remove('hidden');
+    document.getElementById('initTitle').focus();
+  }
+  function closeInitiativeModal() {
+    document.getElementById('initiativeModal').classList.add('hidden');
+  }
+  function toggleMineOnly() { mineOnly = !mineOnly; syncToggleBadges(); loadDashboard(); }
+
+  function showCelebrate({ title, zone, points, status, icon }) {
+    const isPending = status === 'pending';
+    let header = `Bien joué ${currentUser.name} !`, tierLine = "Chaque petit geste fait avancer toute la famille.";
+    if (points >= 40) { header = `LÉGENDAIRE, ${currentUser.name} !`; tierLine = "Un gros chantier de plié, respect total !"; }
+    else if (points >= 20) { header = `Super boulot, ${currentUser.name} !`; tierLine = "Solide performance, continue comme ça !"; }
+    const statusNote = isPending ? "<br><small style='color:var(--amber);'>Action envoyée à un parent pour validation finale.</small>" : "";
+    document.getElementById('celEmoji').innerHTML = renderEntityIcon(icon || (zone === 'Initiative' ? 'sparkle' : 'broom'), 'chore');
+    document.getElementById('celTitle').textContent = header;
+    document.getElementById('celMsg').innerHTML = `<strong>${escapeHtml(title)}</strong><br>${pick(ZONE_QUIPS[zone] || ["Une mission de plus rayée de la liste !"])}<br><em style="color:var(--muted)">${tierLine}</em>${statusNote}`;
+    document.getElementById('celPts').textContent = isPending ? `⏳ +${points} pts en attente` : `+${points} pts ajoutés !`;
+    document.getElementById('celebrateModal').classList.remove('hidden');
+  }
+  function closeCelebrate() { document.getElementById('celebrateModal').classList.add('hidden'); }
+  function showToast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2500); }
+  function setInitMin(m) { document.getElementById('initMinutes').value = m; updateInitPreview(); }
+  function updateInitPreview() { const m = parseInt(document.getElementById('initMinutes').value, 10) || 0; document.getElementById('initPtsPreview').textContent = Math.max(5, m); }
+
+  async function api(url, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(url, { ...opts, headers });
+    if (res.status === 401 && url !== '/api/login') { doLogout(); throw new Error('Session expirée'); }
+    if (!res.ok) { let detail = `Erreur HTTP ${res.status}`; try { detail = (await res.json()).detail || detail; } catch {} throw new Error(detail); }
+    return res.json();
+  }
+  async function loadPublicMembers() {
+    const sel = document.getElementById('loginName');
+    try { const list = await fetch('/api/members/public', { cache: 'no-store' }).then(r => r.json()); sel.innerHTML = list.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.role)})</option>`).join(''); }
+    catch { sel.innerHTML = '<option value="Ludovic">Ludovic (admin)</option>'; }
+  }
+  async function doLogin() {
+    const name = document.getElementById('loginName').value, password = document.getElementById('loginPassword').value;
+    document.getElementById('loginError').textContent = '';
+    try { const data = await api('/api/login', { method: 'POST', body: JSON.stringify({ name, password }) }); token = data.token; localStorage.setItem('ms_token', token); currentUser = data.user; document.getElementById('loginPassword').value = ''; enterApp(); }
+    catch (e) { document.getElementById('loginError').textContent = e.message; }
+  }
+  async function doLogout() {
+    if (token) await fetch('/api/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => {});
+    token = ''; currentUser = null; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear();
+    localStorage.removeItem('ms_token'); document.getElementById('appView').classList.add('hidden'); document.getElementById('loginView').classList.remove('hidden'); loadPublicMembers();
+  }
+  async function loadMeta() {
+    const meta = await api('/api/meta');
+    levels = (meta.levels || []).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    const lvlOrder = new Map(levels.map(l => [l.id, l.sort_order ?? 999]));
+    zones = (meta.zones || []).sort((a, b) => {
+      const oa = lvlOrder.has(a.level_id) ? lvlOrder.get(a.level_id) : 999;
+      const ob = lvlOrder.has(b.level_id) ? lvlOrder.get(b.level_id) : 999;
+      return (oa - ob) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
+    });
+    frequencies = (meta.frequencies || []).sort((a, b) => {
+      const da = a.days_interval == null ? Infinity : Number(a.days_interval);
+      const db = b.days_interval == null ? Infinity : Number(b.days_interval);
+      return (da - db) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' });
+    });
+    populateSelects();
+  }
+  function populateSelects() {
+    const filterSel = document.getElementById('filterZone'), prevFilter = filterSel.value;
+    const adminZoneSel = document.getElementById('adminTaskZoneFilter'), prevAdminZone = adminZoneSel.value;
+    const sortedZones = [...zones].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    const zoneFilterOpts = '<option value="">Toutes les zones</option>' + sortedZones.map(z => `<option value="${escapeHtml(z.name)}">${escapeHtml(z.name)}</option>`).join('');
+    filterSel.innerHTML = zoneFilterOpts;
+    if (zones.some(z => z.name === prevFilter)) filterSel.value = prevFilter;
+    adminZoneSel.innerHTML = zoneFilterOpts;
+    if (zones.some(z => z.name === prevAdminZone)) adminZoneSel.value = prevAdminZone;
+
+    const zoneOpts = zones.map(z => `<option value="${escapeHtml(z.name)}">${escapeHtml(z.name)}</option>`).join('');
+    const freqOpts = frequencies.map(f => `<option value="${escapeHtml(f.name)}">${escapeHtml(f.name)}</option>`).join('');
+    const lvlOpts = levels.map(l => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
+    for (const id of ['newTaskZone', 'editTaskZone']) { const el = document.getElementById(id), prev = el.value; el.innerHTML = zoneOpts; if (zones.some(z => z.name === prev)) el.value = prev; }
+    for (const id of ['newTaskFreq', 'editTaskFreq']) { const el = document.getElementById(id), prev = el.value; el.innerHTML = freqOpts; if (frequencies.some(f => f.name === prev)) el.value = prev; }
+    const metaLvlSel = document.getElementById('metaLevelSelect');
+    if (metaLvlSel) { const prev = metaLvlSel.value; metaLvlSel.innerHTML = lvlOpts; if (levels.some(l => String(l.id) === prev)) metaLvlSel.value = prev; }
+  }
+  async function enterApp() {
+    document.getElementById('loginView').classList.add('hidden'); document.getElementById('appView').classList.remove('hidden');
+    await loadIconLibrary();
+    document.getElementById('headerAvatar').innerHTML = renderEntityIcon(currentUser.icon || 'memoji_1', 'avatar', currentUser.color || '#10b981');
+    document.getElementById('userLabel').textContent = currentUser.name;
+    const badge = document.getElementById('userRoleBadge'); badge.textContent = currentUser.role; badge.className = `badge ${currentUser.role}`;
+    const isAdmin = currentUser.role === 'admin', isAdult = isAdmin || currentUser.role === 'parent';
+    document.getElementById('tabBtnAdmin').classList.toggle('hidden', !isAdult);
+    document.getElementById('toggleAddTaskBtn').classList.toggle('hidden', !isAdult);
+    document.querySelectorAll('.admin-only-card').forEach(el => el.classList.toggle('hidden', !isAdmin));
+    closeAddTask(); closeMetaModal(); closeIconModal(); closeScheduleCellModal();
+    includeOutOfSeason = false; taskPeriodFilter = 'all'; mineOnly = false; const fpEl = document.getElementById('filterPeriod'); if (fpEl) fpEl.value = 'all'; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear();
+    syncToggleBadges(); applyAdminSubtab(currentAdminSub);
+    document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0]; setWindowPreset('01-01', '12-31');
+    await loadSettings(); await loadMeta(); await loadDashboard(); await loadTasks();
+    if (isAdult) await loadAdminData();
+  }
+
+  document.querySelectorAll('#mainTabs button').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('#mainTabs button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+    document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+    document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+    if (btn.dataset.tab === 'dashboard') loadDashboard();
+    if (btn.dataset.tab === 'history') { loadDashboard(); loadMonthlyChart(); }
+    if (btn.dataset.tab === 'tasks') loadMeta().then(loadTasks);
+    if (btn.dataset.tab === 'admin') loadAdminData();
+  }));
+  function applyAdminSubtab(sub) {
+    const isAdmin = currentUser && currentUser.role === 'admin';
+    const isAdult = isAdultUser();
+    const effectiveSub = isAdmin ? sub : (sub === 'tasks' ? 'tasks' : 'rewards');
+    currentAdminSub = effectiveSub;
+    document.querySelectorAll('#adminSubtabs button').forEach(b => {
+      const allowed = isAdmin || b.dataset.sub === 'rewards' || (isAdult && b.dataset.sub === 'tasks');
+      b.classList.toggle('hidden', !allowed);
+      b.classList.toggle('active', b.dataset.sub === effectiveSub);
+    });
+    document.querySelectorAll('#tab-admin [data-admin-group]').forEach(el => {
+      const grp = el.dataset.adminGroup;
+      const isAdminCard = el.classList.contains('admin-only-card');
+      const visible = isAdmin
+        ? (effectiveSub === 'all' || grp === effectiveSub)
+        : (!isAdminCard && (grp === effectiveSub || (effectiveSub === 'rewards' && grp === 'rewards')));
+      el.classList.toggle('hidden', !visible);
+    });
+  }
+  document.querySelectorAll('#adminSubtabs button').forEach(btn => btn.addEventListener('click', () => applyAdminSubtab(btn.dataset.sub)));
+  document.querySelectorAll('.period-btns button[data-period]').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.period-btns button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
+    currentPeriod = btn.dataset.period; loadDashboard();
+  }));
+  document.getElementById('filterPeriod').addEventListener('change', (e) => { taskPeriodFilter = e.target.value || 'all'; renderTasks(); });
+  document.getElementById('filterZone').addEventListener('change', renderTasks);
+  document.getElementById('sortTasks').addEventListener('change', renderTasks);
+
+  function sortTaskItems(items, sortMode) {
+    const copy = [...items];
+    if (sortMode === 'points_desc') return copy.sort((a, b) => (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
+    if (sortMode === 'points_asc') return copy.sort((a, b) => (getTaskDisplayPoints(a) - getTaskDisplayPoints(b)) || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
+    if (sortMode === 'frequency') return copy.sort((a, b) => (a.frequency || '').localeCompare(b.frequency || '', 'fr') || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
+    if (sortMode === 'title') return copy.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+    return copy.sort((a, b) => a.next_due.localeCompare(b.next_due) || (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || a.title.localeCompare(b.title, 'fr'));
+  }
+
+  async function loadDashboard() {
+    const data = await api(`/api/dashboard?period=${currentPeriod}&mine_only=${mineOnly}`);
+    document.getElementById('familyScore').textContent = `${data.total_family} pts`;
+    document.getElementById('potentialBreakdownText').textContent = `Cible : ${data.potential_points} pts`;
+    const schedBadge = document.getElementById('dashboardScheduleBadge');
+    schedBadge.textContent = data.period_key || '';
+    schedBadge.className = 'badge';
+
+    const next = data.rewards.find(r => !r.unlocked);
+    if (next) {
+      const missing = Math.max(0, next.target_points - data.total_family);
+      document.getElementById('familyBar').style.width = `${Math.min(100, Math.round((data.total_family / Math.max(1, next.target_points)) * 100))}%`;
+      document.getElementById('nextRewardText').textContent = `Prochain : "${next.label}" — plus que ${missing} pts`;
+    } else { document.getElementById('familyBar').style.width = '100%'; document.getElementById('nextRewardText').textContent = 'Tous les challenges atteignables sont débloqués !'; }
+
+    document.getElementById('leaderboard').innerHTML = data.leaderboard.map((m, i) => `
+      <div class="list-item"><div class="item-main"><strong>#${i + 1}</strong>${renderEntityIcon(m.icon || 'memoji_1', 'avatar', m.color || '#10b981')}<span>${escapeHtml(m.name)}</span><span class="badge ${m.role}">${m.role}</span></div><strong style="color:var(--accent)">${m.score} pts</strong></div>
+    `).join('');
+
+    const isAdmin = currentUser.role === 'admin', isAdult = isAdmin || currentUser.role === 'parent';
+    document.getElementById('rewardsList').innerHTML = data.rewards.map(r => {
+      const pct = Math.max(0, Math.min(100, r.progress_percent ?? Math.round((data.total_family / Math.max(1, r.target_points)) * 100)));
+      const missing = Math.max(0, r.target_points - data.total_family);
+      return `
+      <div class="challenge-row">
+        <div class="challenge-hero">${renderEntityIcon(r.icon || 'trophy', 'challenge')}</div>
+        <div class="challenge-body">
+          <div class="challenge-top"><strong>${escapeHtml(r.label)}</strong><span class="challenge-pct">${pct}%</span></div>
+          <div class="challenge-bar-wrap"><div class="challenge-bar" style="width:${pct}%"></div></div>
+          <div class="challenge-sub"><span>${Math.min(data.total_family, r.target_points)} / ${r.target_points} pts</span><span>${r.unlocked ? 'Objectif atteint' : (data.total_family > 0 ? `Plus que ${missing} pts` : '')}</span></div>
+        </div>
+        <div class="item-actions"><span class="badge ${r.unlocked ? 'done' : ''}">${r.unlocked ? 'Débloqué' : 'En cours'}</span></div>
+      </div>`;
+    }).join('') || '<p class="item-meta">Aucun challenge configuré pour cette période.</p>';
+
+    const pendCard = document.getElementById('pendingCard');
+    if (isAdult && data.pending.length) {
+      pendCard.classList.remove('hidden');
+      document.getElementById('pendingList').innerHTML = data.pending.map(p => `
+        <div class="list-item"><div class="item-main">${renderEntityIcon(p.icon || (p.is_initiative ? 'sparkle' : 'broom'), 'chore')}<div><div><strong>${escapeHtml(p.member_name)}</strong> — ${escapeHtml(p.task_title)} <span class="badge pending">+${p.points} pts</span></div><div class="item-meta">${escapeHtml(p.zone)}${p.minutes_spent ? ` • ${p.minutes_spent} min` : ''} • ${formatShortDate(p.created_at)}</div></div></div>
+        <div class="item-actions"><button type="button" class="primary check-btn" onclick="reviewLog(${p.id}, 'approve')">OK</button><button type="button" class="danger" onclick="reviewLog(${p.id}, 'reject')">Refuser</button></div></div>
+      `).join('');
+    } else pendCard.classList.add('hidden');
+
+    document.getElementById('claimsList').innerHTML = data.claims.length ? data.claims.map(c => `
+      <div class="list-item"><div class="item-main">${renderEntityIcon(c.icon || 'trophy', 'challenge')}<div><div><strong>${escapeHtml(c.label)}</strong> <span class="badge">${PERIOD_LABELS[c.period] || c.period} • ${escapeHtml(c.period_key)}</span></div><div class="item-meta">Atteint le ${formatShortDate(c.reached_at)}${c.validated_at ? ` • Validé par ${escapeHtml(c.validated_by || 'Parent')}` : ''}</div></div></div>
+      <div class="item-actions">${c.validated_at ? '<span class="badge done">Validé</span>' : (isAdult ? `<button type="button" class="amber" onclick="validateClaim(${c.id})">Valider</button>` : '<span class="badge pending">À valider</span>')}</div></div>
+    `).join('') : '<p class="item-meta">Aucun challenge atteint pour le moment.</p>';
+
+    document.getElementById('historyList').innerHTML = data.logs.length ? data.logs.map(l => `
+      <div class="list-item"><div class="item-main">${renderEntityIcon(l.icon || (l.is_initiative ? 'sparkle' : 'broom'), 'chore')}<div><div><strong>${escapeHtml(l.member_name)}</strong> — ${escapeHtml(l.task_title)} <span class="badge ${l.status}">${l.status}</span></div><div class="item-meta">${escapeHtml(l.zone)}${l.minutes_spent ? ` • ${l.minutes_spent} min` : ''} • ${formatShortDate(l.created_at)}</div></div></div><strong style="color:${l.status === 'rejected' ? 'var(--danger)' : 'var(--accent)'}">${l.status === 'rejected' ? 0 : l.points} pts</strong></div>
+    `).join('') : '<p class="item-meta">Aucune action sur cette période.</p>';
+  }
+
+  function renderMonthlyChart(historyData) {
+    const legendEl = document.getElementById('monthlyChartLegend'), wrapEl = document.getElementById('monthlyChartWrap');
+    const series = historyData.series || [], members = historyData.members || [];
+    if (!series.length) { legendEl.innerHTML = ''; wrapEl.innerHTML = '<p class="item-meta">Aucune donnée mensuelle disponible.</p>'; return; }
+    legendEl.innerHTML = members.map(m => `<span class="legend-item"><span class="legend-dot" style="background:${escapeHtml(m.color || '#10b981')}"></span>${escapeHtml(m.name)}</span>`).join('') + `<span class="legend-item"><span class="legend-ghost"></span>Potentiel projeté (mois futurs)</span><span class="legend-item"><span class="legend-dash"></span>Objectifs challenges</span>`;
+    const colW = 54, gap = 14, padL = 46, padR = 18, padT = 26, padB = 58, plotH = 220;
+    const width = padL + padR + series.length * (colW + gap) - gap, height = padT + padB + plotH;
+    const maxVal = Math.max(100, ...series.map(s => Math.max(Number(s.total || 0), Number(s.projected_total || 0), Number(s.potential_points || 0), ...(s.targets || []).map(t => Number(t.target_points || 0)))));
+    const yFor = (v) => padT + plotH - (Math.max(0, v) / maxVal) * plotH;
+    const gridLines = [0, 0.25, 0.5, 0.75, 1].map(frac => { const val = Math.round(maxVal * frac), y = yFor(val); return `<line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="#334155" stroke-dasharray="3 3" stroke-width="1" /><text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="10">${val}</text>`; }).join('');
+    const colsSvg = series.map((s, idx) => {
+      const x = padL + idx * (colW + gap), isCurrent = s.kind === 'current', isFuture = s.kind === 'future';
+      const bgRect = isCurrent ? `<rect x="${x - 5}" y="${padT - 10}" width="${colW + 10}" height="${plotH + 16}" rx="8" fill="rgba(16,185,129,0.08)" stroke="rgba(16,185,129,0.45)" stroke-width="1.2" />` : '';
+      let stackSvg = '', topY = padT + plotH;
+      if (!isFuture) {
+        for (const m of members) {
+          const pts = Number((s.by_member || {})[String(m.id)] || 0); if (pts <= 0) continue;
+          const h = (pts / maxVal) * plotH; topY -= h;
+          stackSvg += `<rect x="${x}" y="${topY}" width="${colW}" height="${Math.max(1, h)}" rx="2" fill="${escapeHtml(m.color || '#10b981')}"><title>${escapeHtml(s.month)} — ${escapeHtml(m.name)}: ${pts} pts</title></rect>`;
+        }
+      } else {
+        const proj = Number(s.projected_total || s.potential_points || 0), h = (proj / maxVal) * plotH; topY = yFor(proj);
+        stackSvg = `<rect x="${x}" y="${topY}" width="${colW}" height="${Math.max(2, h)}" rx="4" fill="rgba(148,163,184,0.14)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3"><title>${escapeHtml(s.month)} — Potentiel projeté: ${proj} pts</title></rect>`;
+      }
+      const targetMarkers = (s.targets || []).map(t => {
+        const ty = yFor(Number(t.target_points || 0)), color = isFuture ? '#cbd5e1' : '#f59e0b';
+        return `<g><line x1="${x - 3}" y1="${ty}" x2="${x + colW + 3}" y2="${ty}" stroke="${color}" stroke-width="2" stroke-dasharray="4 2" /><circle cx="${x + colW / 2}" cy="${ty}" r="3.2" fill="${color}" /><title>${escapeHtml(s.month)} — ${escapeHtml(t.label)} (${t.target_percent}%): ${t.target_points} pts</title></g>`;
+      }).join('');
+      const labelColor = isCurrent ? '#10b981' : (isFuture ? '#64748b' : '#cbd5e1'), topLabel = isFuture ? `${s.projected_total || s.potential_points}` : (s.total > 0 ? `${s.total}` : '');
+      const topText = topLabel ? `<text x="${x + colW / 2}" y="${Math.max(12, topY - 6)}" text-anchor="middle" fill="${isFuture ? '#94a3b8' : '#f8fafc'}" font-size="10" font-weight="700">${topLabel}</text>` : '';
+      const subTag = isCurrent ? 'Actuel' : (s.snapshot_source === 'snapshot' ? 'Figé' : (isFuture ? 'Proj.' : ''));
+      return `${bgRect}${stackSvg}${targetMarkers}${topText}<text x="${x + colW / 2}" y="${padT + plotH + 16}" text-anchor="middle" fill="${labelColor}" font-size="10" font-weight="${isCurrent ? '800' : '600'}">${escapeHtml(s.month)}</text><text x="${x + colW / 2}" y="${padT + plotH + 30}" text-anchor="middle" fill="#64748b" font-size="9">${escapeHtml(subTag)}</text>`;
+    }).join('');
+    wrapEl.innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Historique et projection des scores mensuels">${gridLines}${colsSvg}</svg>`;
+    const curCol = wrapEl.querySelector('svg rect[stroke*="16,185,129"]');
+    if (curCol) { const cx = parseFloat(curCol.getAttribute('x') || '0'); wrapEl.scrollLeft = Math.max(0, cx - wrapEl.clientWidth / 2 + 30); }
+  }
+  async function loadMonthlyChart() {
+    try { renderMonthlyChart(await api('/api/history/monthly?months_back=6&months_ahead=24')); }
+    catch (e) { document.getElementById('monthlyChartWrap').innerHTML = `<p class="item-meta">${escapeHtml(e.message)}</p>`; }
+  }
+  async function captureCurrentMonthSnapshot() {
+    try { const res = await api('/api/history/monthly/snapshot?is_final=true', { method: 'POST' }); showToast(`Snapshot mensuel figé (${res.month_key})`); await loadMonthlyChart(); }
+    catch (e) { showToast(e.message); }
+  }
+
+  function getTaskPeriodCutoff(filterKey, today) {
+    if (!filterKey || filterKey === 'all') return null;
+    if (filterKey === 'today') return today.toISOString().slice(0, 10);
+    if (filterKey === 'next7') {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+      return d.toISOString().slice(0, 10);
+    }
+    if (filterKey === 'next30') {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
+      return d.toISOString().slice(0, 10);
+    }
+    if (filterKey === 'week') {
+      const day = (today.getDay() + 6) % 7;
+      const sun = new Date(today.getFullYear(), today.getMonth(), today.getDate() + (6 - day));
+      return sun.toISOString().slice(0, 10);
+    }
+    if (filterKey === 'month') {
+      const endM = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      return endM.toISOString().slice(0, 10);
+    }
+    if (filterKey === 'quarter') {
+      const qEndMonth = (Math.floor(today.getMonth() / 3) + 1) * 3;
+      const endQ = new Date(today.getFullYear(), qEndMonth, 0);
+      return endQ.toISOString().slice(0, 10);
+    }
+    if (filterKey === 'year') {
+      return `${today.getFullYear()}-12-31`;
+    }
+    return null;
+  }
+
+  async function loadTasks() {
+    const query = (currentUser.role === 'admin' && includeOutOfSeason) ? '?include_out_of_season=true' : '';
+    const [taskRows, prefRows] = await Promise.all([api(`/api/tasks${query}`), api('/api/preferences')]);
+    tasks = taskRows; prefs = prefRows; renderPreferences(); renderTasks();
+  }
+  function renderPreferences() {
+    const card = document.getElementById('prefsCard');
+    if (!prefs.length) { card.classList.add('hidden'); return; }
+    card.classList.remove('hidden');
+    document.getElementById('prefsList').innerHTML = prefs.map(p => {
+      const isPending = Number(p.pending_validation) === 1, pts = getTaskDisplayPoints(p);
+      return `<div class="pref-chip"><div><div style="display:flex;align-items:center;gap:8px;">${renderEntityIcon(p.icon || 'broom', 'chore')}<strong>${escapeHtml(p.title)}</strong></div><div class="item-meta">${escapeHtml(p.zone)} • <span class="badge pref">⭐ ${p.done_count}×</span>${isPending ? ' <span class="badge pending">En attente</span>' : ''}</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;"><strong style="color:var(--accent)">+${pts} pts</strong><button type="button" class="primary check-btn" ${isPending ? 'disabled' : ''} onclick="completeTask(${p.id})">${isPending ? '⏳' : '✓'}</button></div></div>`;
+    }).join('');
+  }
+  function renderTasks() {
+    const zoneFilter = document.getElementById('filterZone').value, sortMode = document.getElementById('sortTasks').value;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayDate = new Date();
+    const periodCutoff = getTaskPeriodCutoff(taskPeriodFilter, todayDate);
+    const isAdult = isAdultUser(), isChild = isChildUser();
+    const filtered = tasks.filter(t => {
+      if (zoneFilter && t.zone !== zoneFilter) return false;
+      if (periodCutoff && String(t.next_due || '').slice(0, 10) > periodCutoff) return false;
+      return true;
+    });
+    const zoneMetaMap = new Map(zones.map(z => [z.name, z]));
+    const levelOrderMap = new Map(levels.map((l, idx) => [l.id, l.sort_order ?? idx]));
+    const levelNameMap = new Map(levels.map(l => [l.id, l.name]));
+    const groupedLevels = new Map();
+    for (const t of filtered) {
+      const zm = zoneMetaMap.get(t.zone), lvlId = zm?.level_id ?? null;
+      const lvlKey = lvlId != null ? `lvl_${lvlId}` : 'lvl_none';
+      const lvlName = lvlId != null ? (levelNameMap.get(lvlId) || 'Autres niveaux') : 'Autres niveaux';
+      const lvlOrder = lvlId != null ? (levelOrderMap.get(lvlId) ?? 999) : 999;
+      if (!groupedLevels.has(lvlKey)) groupedLevels.set(lvlKey, { key: lvlKey, name: lvlName, order: lvlOrder, zones: new Map() });
+      const lg = groupedLevels.get(lvlKey);
+      if (!lg.zones.has(t.zone)) lg.zones.set(t.zone, []);
+      lg.zones.get(t.zone).push(t);
+    }
+    const sortedLevels = [...groupedLevels.values()].sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    visibleLevelKeys = sortedLevels.map(l => l.key);
+    visibleZoneKeys = [...new Set(filtered.map(t => t.zone))];
+    if (!hierarchyInitialized && (visibleLevelKeys.length || visibleZoneKeys.length)) {
+      visibleLevelKeys.forEach(k => collapsedLevels.add(k));
+      visibleZoneKeys.forEach(z => collapsedZones.add(z));
+      hierarchyInitialized = true;
+    }
+    syncToggleAllButton();
+    const container = document.getElementById('tasksList');
+    if (!sortedLevels.length) { container.innerHTML = '<p class="item-meta">Aucune tâche à afficher pour ce filtre.</p>'; return; }
+    container.innerHTML = sortedLevels.map(lg => {
+      const sortedZones = [...lg.zones.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr', { sensitivity: 'base' }));
+      let lvlOverdueCount = 0, lvlTodayCount = 0, lvlTaskCount = 0;
+      const zonesHtml = sortedZones.map(([zoneName, items]) => {
+        const ordered = sortTaskItems(items, sortMode);
+        const overdueCount = ordered.filter(t => t.next_due < todayStr).length;
+        const todayCount = ordered.filter(t => t.next_due === todayStr).length;
+        lvlOverdueCount += overdueCount; lvlTodayCount += todayCount; lvlTaskCount += ordered.length;
+        const zCollapsed = collapsedZones.has(zoneName);
+        const rowsHtml = ordered.map(t => {
+          const isOverdue = t.next_due < todayStr, isToday = t.next_due === todayStr, isPending = Number(t.pending_validation) === 1;
+          const pts = getTaskDisplayPoints(t), bonus = Number(t.child_bonus || 0);
+          const titleClass = isAdult ? 'task-title editable' : 'task-title';
+          const titleClick = isAdult ? `onclick="openEditTask(${t.id})"` : '';
+          const metaBits = isChild ? '' : [
+            `<span>${escapeHtml(t.frequency)}</span>`,
+            `<span class="${isOverdue ? 'due-overdue' : (isToday ? 'due-today-text' : '')}">Éch. ${escapeHtml(t.next_due)}</span>`,
+            `<span>${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>`,
+            t.last_validated_at ? `<span>Validée ${formatShortDate(t.last_validated_at)}</span>` : '',
+          ].filter(Boolean).join(' • ');
+          const metaHtml = metaBits ? `<div class="task-meta-sub">${metaBits}</div>` : '';
+          const badgeBits = [
+            isOverdue ? '<span class="badge overdue">En retard</span>' : (isToday ? '<span class="badge todo-now">Aujourd\'hui</span>' : ''),
+            t.in_season === false ? '<span class="badge">Hors période</span>' : '',
+            isPending ? '<span class="badge pending">En attente</span>' : '',
+            (isAdult && bonus > 0) ? `<span class="badge bonus-kid">+${bonus} bonus</span>` : '',
+          ].filter(Boolean).join('');
+          const badgesCol = isChild ? '' : `<div class="task-col-badges">${badgeBits}</div>`;
+          const btnClass = isPending
+            ? 'task-validate-btn pending-btn'
+            : (isOverdue ? 'task-validate-btn overdue-btn' : (isToday ? 'task-validate-btn due-today-btn' : 'task-validate-btn primary-soft'));
+          const btnLabel = isPending ? '⏳<small>Attente</small>' : `+${pts}<small>pts</small>`;
+          const stateClass = isOverdue ? 'overdue' : (isToday ? 'due-today' : '');
+          return `<div class="task-row ${isChild ? 'role-child' : ''} ${stateClass}">${renderTaskHeroIcon(t.icon || 'broom', t.title)}<div class="task-col-title"><div class="${titleClass}" ${titleClick}>${escapeHtml(t.title)}</div>${metaHtml}</div>${badgesCol}<button type="button" class="${btnClass}" ${isPending ? 'disabled' : ''} onclick="completeTask(${t.id})">${btnLabel}</button></div>`;
+        }).join('');
+        const zoneStateClass = overdueCount ? 'has-overdue' : (todayCount ? 'has-today' : '');
+        const zoneTodayBadge = todayCount ? `<span class="badge todo-now">${todayCount} aujourd'hui</span>` : '';
+        return `<div class="zone-group ${zoneStateClass} ${zCollapsed ? 'collapsed' : ''}"><div class="zone-header" data-zone-name="${escapeHtml(zoneName)}"><div class="zone-header-left"><span class="zone-caret">▾</span><span>${escapeHtml(zoneName)}</span><span class="badge">${ordered.length}</span>${overdueCount ? `<span class="badge overdue">${overdueCount} en retard</span>` : ''}${zoneTodayBadge}</div></div><div class="zone-items">${rowsHtml}</div></div>`;
+      }).join('');
+      const lCollapsed = collapsedLevels.has(lg.key);
+      const lvlStateClass = lvlOverdueCount ? 'has-overdue' : (lvlTodayCount ? 'has-today' : '');
+      const lvlTodayBadge = lvlTodayCount ? `<span class="badge todo-now">${lvlTodayCount} aujourd'hui</span>` : '';
+      return `<div class="level-group ${lvlStateClass} ${lCollapsed ? 'collapsed' : ''}"><div class="level-header" data-level-key="${escapeHtml(lg.key)}"><div class="level-header-left"><span class="level-caret">▾</span><span>${escapeHtml(lg.name)}</span><span class="badge">${lvlTaskCount}</span>${lvlOverdueCount ? `<span class="badge overdue">${lvlOverdueCount} en retard</span>` : ''}${lvlTodayBadge}</div></div><div class="level-body"><div class="zone-groups">${zonesHtml}</div></div></div>`;
+    }).join('');
+
+    container.querySelectorAll('.level-header[data-level-key]').forEach(el => {
+      el.addEventListener('click', () => toggleLevelCollapse(el.dataset.levelKey));
+    });
+    container.querySelectorAll('.zone-header[data-zone-name]').forEach(el => {
+      el.addEventListener('click', () => toggleZoneCollapse(el.dataset.zoneName));
+    });
+  }
+
+  function openEditTask(id) {
+    const t = tasks.find(x => x.id === id) || adminTasks.find(x => x.id === id); if (!t) return;
+    const yr = new Date().getFullYear();
+    document.getElementById('editTaskId').value = t.id; document.getElementById('editTaskTitle').value = t.title; document.getElementById('editTaskZone').value = t.zone;
+    document.getElementById('editTaskFreq').value = t.frequency; document.getElementById('editTaskPoints').value = t.points; document.getElementById('editTaskBonus').value = t.child_bonus || 0;
+    document.getElementById('editTaskIcon').value = t.icon || 'broom'; document.getElementById('editTaskDue').value = t.next_due;
+    document.getElementById('editTaskStartDate').value = `${yr}-${t.start_mmdd || '01-01'}`; document.getElementById('editTaskEndDate').value = `${yr}-${t.end_mmdd || '12-31'}`;
+    document.getElementById('editTaskActive').checked = !!t.active; renderIconPicker('editTaskIconPicker', 'editTaskIcon', 'chore');
+    document.getElementById('editTaskModal').classList.remove('hidden');
+  }
+  function closeEditTask() { document.getElementById('editTaskModal').classList.add('hidden'); }
+  async function saveEditTask() {
+    const id = document.getElementById('editTaskId').value, sVal = document.getElementById('editTaskStartDate').value, eVal = document.getElementById('editTaskEndDate').value;
+    if (!sVal || !eVal) { showToast('Veuillez renseigner les dates de début et de fin'); return; }
+    try {
+      await api(`/api/tasks/${id}`, { method: 'PUT', body: JSON.stringify({
+        title: document.getElementById('editTaskTitle').value.trim(), zone: document.getElementById('editTaskZone').value, frequency: document.getElementById('editTaskFreq').value,
+        points: parseInt(document.getElementById('editTaskPoints').value, 10), child_bonus: parseInt(document.getElementById('editTaskBonus').value, 10) || 0,
+        icon: document.getElementById('editTaskIcon').value || 'broom', next_due: document.getElementById('editTaskDue').value,
+        start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), active: document.getElementById('editTaskActive').checked ? 1 : 0,
+      }) });
+      closeEditTask(); showToast('Tâche mise à jour'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
+    } catch (e) { showToast(e.message); }
+  }
+  async function deleteTaskFromModal() { const id = document.getElementById('editTaskId').value; await api(`/api/tasks/${id}`, { method: 'DELETE' }); closeEditTask(); showToast('Tâche supprimée'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]); }
+  async function addTask() {
+    const title = document.getElementById('newTaskTitle').value.trim(), sVal = document.getElementById('newTaskStartDate').value, eVal = document.getElementById('newTaskEndDate').value;
+    if (!title) return showToast('Titre requis'); if (!sVal || !eVal) return showToast('Dates de période requises');
+    try {
+      await api('/api/tasks', { method: 'POST', body: JSON.stringify({
+        title, zone: document.getElementById('newTaskZone').value, frequency: document.getElementById('newTaskFreq').value,
+        start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), points: parseInt(document.getElementById('newTaskPoints').value, 10) || 20,
+        child_bonus: parseInt(document.getElementById('newTaskBonus').value, 10) || 0, icon: document.getElementById('newTaskIcon').value || 'broom',
+        next_due: document.getElementById('newTaskDue').value || new Date().toISOString().split('T')[0],
+      }) });
+      document.getElementById('newTaskTitle').value = ''; closeAddTask(); showToast('Tâche ajoutée'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
+    } catch (e) { showToast(e.message); }
+  }
+  async function completeTask(taskId) {
+    try { const res = await api('/api/complete', { method: 'POST', body: JSON.stringify({ task_id: taskId, is_initiative: false }) }); showCelebrate(res); await Promise.all([loadTasks(), loadDashboard()]); }
+    catch (e) { showToast(e.message); }
+  }
+  async function submitInitiative() {
+    const custom_title = document.getElementById('initTitle').value.trim(), minutes_spent = parseInt(document.getElementById('initMinutes').value, 10) || 15;
+    if (!custom_title) return showToast("Décris brièvement l'initiative");
+    try {
+      const res = await api('/api/complete', { method: 'POST', body: JSON.stringify({ is_initiative: true, custom_title, minutes_spent }) });
+      document.getElementById('initTitle').value = '';
+      closeInitiativeModal();
+      showCelebrate(res);
+      await loadDashboard();
+    }
+    catch (e) { showToast(e.message); }
+  }
+  async function reviewLog(logId, action) { try { await api(`/api/logs/${logId}/review?action=${action}`, { method: 'POST' }); showToast(action === 'approve' ? 'Action validée' : 'Action refusée'); await Promise.all([loadDashboard(), loadTasks()]); } catch (e) { showToast(e.message); } }
+  async function validateClaim(claimId) { try { await api(`/api/claims/${claimId}/validate`, { method: 'POST' }); showToast('Challenge validé'); await loadDashboard(); } catch (e) { showToast(e.message); } }
+
+  function computeMetaSnapshot() {
+    return JSON.stringify({
+      kind: document.getElementById('metaKind').value, mode: document.getElementById('metaMode').value,
+      name: document.getElementById('metaNameInput').value.trim(), order: document.getElementById('metaOrderInput').value,
+      level: document.getElementById('metaLevelSelect').value, days: document.getElementById('metaDaysInput').value,
+      threshold: document.getElementById('metaThresholdInput').value, role: document.getElementById('metaMemberRole').value,
+      color: document.getElementById('metaMemberColor').value, pass: document.getElementById('metaMemberPass').value,
+      period: document.getElementById('metaRewardPeriod').value, percent: document.getElementById('metaRewardPercent').value,
+      icon: document.getElementById('metaIconValue').value,
+    });
+  }
+  function syncMetaModalDirty() { const btn = document.getElementById('metaSaveBtn'); if (!btn) return; const dirty = computeMetaSnapshot() !== metaSnapshot; btn.disabled = !dirty; btn.classList.toggle('dirty', dirty); }
+  function openMetaModal(kind, mode, id = null) {
+    document.getElementById('metaSaveBtn').innerHTML = SAVE_ICON_SVG;
+    document.getElementById('metaKind').value = kind; document.getElementById('metaMode').value = mode; document.getElementById('metaId').value = id ?? '';
+    for (const rowId of ['metaNameRow', 'metaOrderRow', 'metaLevelRow', 'metaDaysRow', 'metaMemberRow', 'metaMemberPassRow', 'metaRewardRow', 'metaIconRow']) document.getElementById(rowId).classList.add('hidden');
+    document.getElementById('metaDeleteBtn').classList.add('hidden'); document.getElementById('metaMemberPass').value = ''; document.getElementById('metaOrigKey').value = '';
+    const titles = { level: 'Niveau', zone: 'Zone', frequency: 'Fréquence', member: 'Membre', reward: 'Challenge' };
+    document.getElementById('metaModalTitle').textContent = `${mode === 'create' ? 'Ajouter' : 'Modifier'} — ${titles[kind] || ''}`;
+    if (kind === 'level') {
+      const item = mode === 'edit' ? levels.find(x => x.id === id) : null;
+      document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaOrderRow').classList.remove('hidden');
+      document.getElementById('metaNameInput').value = item ? item.name : '';
+      document.getElementById('metaOrderInput').value = item ? (item.sort_order ?? 0) : (levels.length ? Math.max(...levels.map(l => l.sort_order ?? 0)) + 1 : 0);
+      if (mode === 'edit') document.getElementById('metaDeleteBtn').classList.remove('hidden');
+    } else if (kind === 'zone') {
+      const item = mode === 'edit' ? zones.find(x => x.id === id) : null;
+      document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaLevelRow').classList.remove('hidden');
+      document.getElementById('metaNameInput').value = item ? item.name : ''; document.getElementById('metaLevelSelect').value = item?.level_id ?? (levels[0]?.id || '');
+      if (mode === 'edit') document.getElementById('metaDeleteBtn').classList.remove('hidden');
+    } else if (kind === 'frequency') {
+      const item = mode === 'edit' ? frequencies.find(x => x.id === id) : null;
+      document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaDaysRow').classList.remove('hidden');
+      document.getElementById('metaNameInput').value = item ? item.name : ''; document.getElementById('metaOrigKey').value = item ? item.name : '';
+      document.getElementById('metaDaysInput').value = item?.days_interval ?? ''; document.getElementById('metaThresholdInput').value = item?.min_count ?? 3;
+      if (mode === 'edit') document.getElementById('metaDeleteBtn').classList.remove('hidden');
+    } else if (kind === 'member') {
+      const item = mode === 'edit' ? membersAdmin.find(x => x.id === id) : null;
+      document.getElementById('metaMemberRow').classList.remove('hidden'); document.getElementById('metaIconRow').classList.remove('hidden');
+      document.getElementById('metaIconLabel').textContent = 'Avatar Memoji';
+      if (mode === 'create') { document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaMemberPassRow').classList.remove('hidden'); document.getElementById('metaNameInput').value = ''; document.getElementById('metaMemberPassLabel').firstChild.textContent = 'Mot de passe '; document.getElementById('metaMemberRole').value = 'enfant'; document.getElementById('metaMemberColor').value = '#a855f7'; document.getElementById('metaIconValue').value = getLibraryList('avatar')[0]?.slug || 'memoji_1'; }
+      else { document.getElementById('metaMemberPassRow').classList.remove('hidden'); document.getElementById('metaMemberPassLabel').firstChild.textContent = 'Nouveau mot de passe (optionnel) '; document.getElementById('metaMemberRole').value = item?.role || 'enfant'; document.getElementById('metaMemberColor').value = item?.color || '#10b981'; document.getElementById('metaIconValue').value = item?.icon || 'memoji_1'; if (item && item.id !== currentUser.id) document.getElementById('metaDeleteBtn').classList.remove('hidden'); }
+      renderMetaIconPicker();
+    } else if (kind === 'reward') {
+      const item = mode === 'edit' ? rewardsAdmin.find(x => x.id === id) : null;
+      document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaRewardRow').classList.remove('hidden'); document.getElementById('metaIconRow').classList.remove('hidden');
+      document.getElementById('metaIconLabel').textContent = 'Icône du challenge'; document.getElementById('metaNameInput').value = item ? item.label : '';
+      document.getElementById('metaRewardPeriod').value = item?.period || plannerPeriod || 'week'; document.getElementById('metaRewardPercent').value = item?.target_percent ?? 80;
+      document.getElementById('metaIconValue').value = item?.icon || getLibraryList('challenge')[0]?.slug || 'trophy';
+      renderMetaIconPicker(); if (mode === 'edit') document.getElementById('metaDeleteBtn').classList.remove('hidden');
+    }
+    metaSnapshot = computeMetaSnapshot(); syncMetaModalDirty(); document.getElementById('metaModal').classList.remove('hidden');
+  }
+  function closeMetaModal() { document.getElementById('metaModal').classList.add('hidden'); }
+  async function saveMetaModal() {
+    const kind = document.getElementById('metaKind').value, mode = document.getElementById('metaMode').value, id = document.getElementById('metaId').value;
+    try {
+      if (kind === 'level') {
+        const name = document.getElementById('metaNameInput').value.trim(), sort_order = parseInt(document.getElementById('metaOrderInput').value, 10);
+        if (!name) return showToast('Nom requis');
+        if (mode === 'create') await api('/api/levels', { method: 'POST', body: JSON.stringify({ name, sort_order: Number.isNaN(sort_order) ? null : sort_order }) });
+        else await api(`/api/levels/${id}`, { method: 'PUT', body: JSON.stringify({ name, sort_order: Number.isNaN(sort_order) ? null : sort_order }) });
+      } else if (kind === 'zone') {
+        const name = document.getElementById('metaNameInput').value.trim(), level_id = parseInt(document.getElementById('metaLevelSelect').value, 10) || null;
+        if (!name) return showToast('Nom requis');
+        if (mode === 'create') await api('/api/zones', { method: 'POST', body: JSON.stringify({ name, level_id }) });
+        else await api(`/api/zones/${id}`, { method: 'PUT', body: JSON.stringify({ name, level_id }) });
+      } else if (kind === 'frequency') {
+        const name = document.getElementById('metaNameInput').value.trim(), rawDays = document.getElementById('metaDaysInput').value.trim();
+        const days_interval = rawDays === '' ? null : parseInt(rawDays, 10), min_count = parseInt(document.getElementById('metaThresholdInput').value, 10) || 3;
+        if (!name) return showToast('Nom requis');
+        if (mode === 'create') await api('/api/frequencies', { method: 'POST', body: JSON.stringify({ name, days_interval, min_count }) });
+        else await api(`/api/frequencies/${id}`, { method: 'PUT', body: JSON.stringify({ name, days_interval, min_count }) });
+      } else if (kind === 'member') {
+        const role = document.getElementById('metaMemberRole').value, color = document.getElementById('metaMemberColor').value, icon = document.getElementById('metaIconValue').value || 'memoji_1', pwd = document.getElementById('metaMemberPass').value;
+        if (mode === 'create') { const name = document.getElementById('metaNameInput').value.trim(); if (!name || pwd.length < 4) return showToast('Nom et mot de passe (min 4 car.) requis'); await api('/api/members', { method: 'POST', body: JSON.stringify({ name, role, password: pwd, color, icon }) }); }
+        else { await api(`/api/members/${id}`, { method: 'PUT', body: JSON.stringify({ role, color, icon }) }); if (pwd) { if (pwd.length < 4) return showToast('Mot de passe trop court (min 4 car.)'); await api(`/api/members/${id}/password`, { method: 'PUT', body: JSON.stringify({ new_password: pwd }) }); } if (Number(id) === currentUser.id) { currentUser.color = color; currentUser.role = role; currentUser.icon = icon; document.getElementById('headerAvatar').innerHTML = renderEntityIcon(icon, 'avatar', color); document.getElementById('userRoleBadge').textContent = role; document.getElementById('userRoleBadge').className = `badge ${role}`; } }
+      } else if (kind === 'reward') {
+        const label = document.getElementById('metaNameInput').value.trim(), period = document.getElementById('metaRewardPeriod').value, target_percent = parseInt(document.getElementById('metaRewardPercent').value, 10) || 80, icon = document.getElementById('metaIconValue').value || 'trophy';
+        if (!label) return showToast('Libellé requis');
+        if (mode === 'create') await api('/api/rewards', { method: 'POST', body: JSON.stringify({ period, target_percent, label, icon }) });
+        else await api(`/api/rewards/${id}`, { method: 'PUT', body: JSON.stringify({ period, target_percent, label, icon }) });
+      }
+      closeMetaModal(); showToast('Enregistré'); await loadAdminData(); await loadTasks(); await loadDashboard();
+    } catch (e) { showToast(e.message); }
+  }
+  async function deleteMetaFromModal() {
+    const kind = document.getElementById('metaKind').value, id = document.getElementById('metaId').value;
+    const urls = { level: `/api/levels/${id}`, zone: `/api/zones/${id}`, frequency: `/api/frequencies/${id}`, member: `/api/members/${id}`, reward: `/api/rewards/${id}` };
+    try { await api(urls[kind], { method: 'DELETE' }); closeMetaModal(); showToast('Supprimé'); await loadAdminData(); await loadTasks(); await loadDashboard(); }
+    catch (e) { showToast(e.message); }
+  }
+
+  function renderAdminTasks() {
+    const search = (document.getElementById('adminTaskSearch')?.value || '').trim().toLowerCase();
+    const zoneFilter = document.getElementById('adminTaskZoneFilter')?.value || '';
+    const statusFilter = document.getElementById('adminTaskStatusFilter')?.value || 'all';
+    const filtered = adminTasks.filter(t => {
+      if (zoneFilter && t.zone !== zoneFilter) return false;
+      if (statusFilter === 'active' && !t.active) return false;
+      if (statusFilter === 'inactive' && t.active) return false;
+      if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
+      return true;
+    });
+    document.getElementById('adminTasksCountBadge').textContent = `${filtered.length}/${adminTasks.length}`;
+    const el = document.getElementById('adminTasksList');
+    if (!filtered.length) {
+      el.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche correspondante.</span></div>';
+      return;
+    }
+    el.innerHTML = filtered.map(t => `
+      <div class="value-row" onclick="openEditTask(${t.id})">
+        <div class="value-row-main">
+          ${renderEntityIcon(t.icon || 'broom', 'chore')}
+          <span>${escapeHtml(t.title)}</span>
+          <span class="badge">${escapeHtml(t.zone)}</span>
+          <span class="badge">${escapeHtml(t.frequency)}</span>
+          <span class="value-row-sub">Éch. ${escapeHtml(t.next_due)} • ${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>
+          ${!t.active ? '<span class="badge rejected">Inactive</span>' : ''}
+        </div>
+        <div class="value-row-right">
+          <span class="value-row-val">+${t.points} pts${t.child_bonus ? ` (+${t.child_bonus})` : ''}</span>
+          <span class="value-row-chevron">›</span>
+        </div>
+      </div>
+    `).join('');
+  }
+  async function loadAdminTasks() {
+    if (!isAdultUser()) return;
+    adminTasks = await api('/api/tasks?include_inactive=true&include_out_of_season=true');
+    renderAdminTasks();
+  }
+
+  async function loadBackupAdmin() {
+    if (!currentUser || currentUser.role !== 'admin') return;
+    const [dbCfg, files, ghCfg] = await Promise.all([
+      api('/api/backup/settings'),
+      api('/api/backup/list'),
+      api('/api/github-backup/settings'),
+    ]);
+    document.getElementById('dbBackupEnabled').value = dbCfg.enabled ? '1' : '0';
+    document.getElementById('dbBackupFreq').value = dbCfg.frequency || 'daily';
+    document.getElementById('dbBackupKeep').value = dbCfg.keep_count ?? 14;
+    document.getElementById('dbBackupPath').value = dbCfg.path || '';
+    document.getElementById('dbBackupLastRun').textContent = `Dernière sauvegarde : ${dbCfg.last_run ? formatShortDateTime(dbCfg.last_run) : 'jamais'}`;
+    document.getElementById('dbBackupList').innerHTML = files.length
+      ? files.slice(0, 8).map(f => `<div class="value-row static"><div class="value-row-main"><span>${escapeHtml(f.filename)}</span><span class="value-row-sub">${formatShortDateTime(f.modified_at)}</span></div><div class="value-row-right"><span class="value-row-val">${Math.max(1, Math.round(f.size_bytes / 1024))} Ko</span></div></div>`).join('')
+      : '<div class="value-row static"><span class="value-row-sub">Aucune sauvegarde présente.</span></div>';
+
+    document.getElementById('ghBackupEnabled').value = ghCfg.enabled ? '1' : '0';
+    document.getElementById('ghAutoOnVersion').value = ghCfg.auto_on_version ? '1' : '0';
+    document.getElementById('ghBranch').value = ghCfg.branch || 'main';
+    document.getElementById('ghRepoUrl').value = ghCfg.repo_url || '';
+    document.getElementById('ghTargetFolder').value = ghCfg.target_folder || 'maisonscore';
+    document.getElementById('ghLocalDir').value = ghCfg.local_repo_dir || '';
+    document.getElementById('ghBackupStatus').textContent = `Statut : ${ghCfg.last_status || '—'}${ghCfg.last_sync ? ` (${formatShortDateTime(ghCfg.last_sync)})` : ''}${ghCfg.has_token ? ' • Token enregistré' : ''}`;
+  }
+
+  async function saveDbBackupSettings() {
+    try {
+      await api('/api/backup/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: document.getElementById('dbBackupEnabled').value === '1',
+          frequency: document.getElementById('dbBackupFreq').value,
+          path: document.getElementById('dbBackupPath').value.trim(),
+          keep_count: parseInt(document.getElementById('dbBackupKeep').value, 10) || 14,
+        }),
+      });
+      showToast('Paramètres de sauvegarde BDD enregistrés');
+      await loadBackupAdmin();
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function runDbBackupNow() {
+    try {
+      const res = await api('/api/backup/run', { method: 'POST' });
+      showToast(`Sauvegarde créée : ${res.filename}`);
+      await loadBackupAdmin();
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function saveGithubBackupSettings() {
+    const rawToken = document.getElementById('ghToken').value.trim();
+    try {
+      await api('/api/github-backup/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          enabled: document.getElementById('ghBackupEnabled').value === '1',
+          auto_on_version: document.getElementById('ghAutoOnVersion').value === '1',
+          repo_url: document.getElementById('ghRepoUrl').value.trim(),
+          branch: document.getElementById('ghBranch').value.trim() || 'main',
+          target_folder: document.getElementById('ghTargetFolder').value.trim() || 'maisonscore',
+          local_repo_dir: document.getElementById('ghLocalDir').value.trim(),
+          token: rawToken || null,
+        }),
+      });
+      document.getElementById('ghToken').value = '';
+      showToast('Paramètres GitHub enregistrés');
+      await loadBackupAdmin();
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function runGithubBackupNow() {
+    try {
+      const res = await api('/api/github-backup/run?force=true', { method: 'POST' });
+      showToast(res.no_changes ? 'Aucun changement à pousser' : `Code v${res.version} poussé vers GitHub`);
+      await loadBackupAdmin();
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function loadAdminData() {
+    await loadMeta(); await loadSettings(); await loadIconLibrary(); renderLibrariesAdmin();
+    await loadAdminTasks();
+    if (currentUser.role === 'admin') {
+      membersAdmin = await api('/api/members');
+      document.getElementById('membersCountBadge').textContent = membersAdmin.length;
+      document.getElementById('membersList').innerHTML = membersAdmin.map(m => `<div class="value-row" onclick="openMetaModal('member', 'edit', ${m.id})"><div class="value-row-main">${renderEntityIcon(m.icon || 'memoji_1', 'avatar', m.color || '#10b981')}<span>${escapeHtml(m.name)}</span><span class="badge ${m.role}">${m.role}</span></div><div class="value-row-right"><span class="value-row-val" style="color:${escapeHtml(m.color || '#10b981')}">${escapeHtml(m.color || '#10b981')}</span><span class="value-row-chevron">›</span></div></div>`).join('');
+    }
+    document.getElementById('levelsCountBadge').textContent = levels.length;
+    document.getElementById('levelsList').innerHTML = levels.map(l => `<div class="value-row" onclick="openMetaModal('level', 'edit', ${l.id})"><div class="value-row-main"><span>${escapeHtml(l.name)}</span></div><div class="value-row-right"><span class="value-row-val">index ${l.sort_order ?? 0}</span><span class="value-row-chevron">›</span></div></div>`).join('');
+    document.getElementById('zonesCountBadge').textContent = zones.length;
+    document.getElementById('zonesList').innerHTML = zones.map(z => `<div class="value-row" onclick="openMetaModal('zone', 'edit', ${z.id})"><div class="value-row-main"><span>${escapeHtml(z.name)}</span><span class="value-row-sub">(${escapeHtml(z.level_name || '—')})</span></div><div class="value-row-right"><span class="value-row-chevron">›</span></div></div>`).join('');
+    document.getElementById('freqsCountBadge').textContent = frequencies.length;
+    document.getElementById('frequenciesList').innerHTML = frequencies.map(f => `<div class="value-row" onclick="openMetaModal('frequency', 'edit', ${f.id})"><div class="value-row-main"><span>${escapeHtml(f.name)}</span><span class="value-row-sub">${f.days_interval ? `${f.days_interval} j` : 'unique'}</span></div><div class="value-row-right"><span class="value-row-val">seuil ${f.min_count ?? 3}×</span><span class="value-row-chevron">›</span></div></div>`).join('');
+    rewardsAdmin = (await api('/api/rewards')).sort((a, b) => (PERIOD_ORDER[a.period] || 99) - (PERIOD_ORDER[b.period] || 99) || a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
+    document.getElementById('rewardsCountBadge').textContent = rewardsAdmin.length;
+    document.getElementById('adminRewardsList').innerHTML = rewardsAdmin.map(r => `<div class="value-row" onclick="openMetaModal('reward', 'edit', ${r.id})"><div class="value-row-main">${renderEntityIcon(r.icon || 'trophy', 'challenge')}<span>${escapeHtml(r.label)}</span><span class="badge">${PERIOD_LABELS[r.period] || r.period}</span></div><div class="value-row-right"><span class="value-row-val">${r.target_percent}%</span><span class="value-row-chevron">›</span></div></div>`).join('');
+    await loadSchedulePlanner();
+    if (currentUser.role === 'admin') await loadBackupAdmin();
+  }
+
+  function setPlannerPeriod(period) {
+    plannerPeriod = period;
+    document.querySelectorAll('#plannerPeriodBtns button').forEach(b => b.classList.toggle('active', b.dataset.plannerPeriod === period));
+    loadSchedulePlanner();
+  }
+  async function loadSchedulePlanner() {
+    scheduleData = await api(`/api/rewards/schedules?period=${plannerPeriod}&years_ahead=2`);
+    const filterSel = document.getElementById('plannerRewardFilter'), prevFilter = filterSel.value;
+    filterSel.innerHTML = '<option value="">Tous les challenges</option>' + (scheduleData.rewards || []).map(r => `<option value="${r.id}">${escapeHtml(r.label)} (${r.target_percent}%)</option>`).join('');
+    if ((scheduleData.rewards || []).some(r => String(r.id) === prevFilter)) filterSel.value = prevFilter;
+    else filterSel.value = '';
+    renderSchedulePlanner();
+  }
+  function renderSchedulePlanner() {
+    const slots = scheduleData.slots || [], rewardFilter = document.getElementById('plannerRewardFilter')?.value || '', modeFilter = document.getElementById('plannerFilterMode')?.value || 'all';
+    const explicitCount = slots.filter(s => s.is_explicit).length;
+    document.getElementById('plannerPlannedBadge').textContent = `${explicitCount} manuels / ${slots.length}`;
+    const grid = document.getElementById('schedulePlannerGrid');
+    if (!slots.length) { grid.innerHTML = '<p class="item-meta" style="padding:12px;">Aucune période disponible.</p>'; return; }
+    grid.innerHTML = slots.map(slot => {
+      const assignments = slot.assignments || [], count = assignments.length, isExplicit = !!slot.is_explicit, isCurrent = !!slot.is_current;
+      const matchesReward = !rewardFilter || assignments.some(a => String(a.reward_id) === rewardFilter);
+      const matchesMode = modeFilter === 'all' || (modeFilter === 'explicit' && isExplicit) || (modeFilter === 'default' && !isExplicit);
+      const isDimmed = !(matchesReward && matchesMode), isMatched = !!(rewardFilter && matchesReward);
+      const namesHtml = assignments.length ? assignments.slice(0, 3).map(a => `<div class="slot-name-item">${a.is_catalog === 0 ? '★ ' : ''}${escapeHtml(a.label)} (${a.target_percent}%)</div>`).join('') + (assignments.length > 3 ? `<div class="slot-sub">+${assignments.length - 3} autre(s)</div>` : '') : '<div class="slot-sub">Aucun challenge</div>';
+      return `<button type="button" class="slot-cell ${isCurrent ? 'is-current' : ''} ${isExplicit ? 'is-explicit' : ''} ${isMatched ? 'is-matched' : ''} ${isDimmed ? 'is-dimmed' : ''}" onclick="openScheduleCellModal('${escapeHtml(slot.period_key)}')" title="${escapeHtml(slot.range_label)}"><div class="slot-top"><span class="slot-key">${escapeHtml(slot.label)}</span><span class="slot-count ${isExplicit ? 'multi' : ''}">${count}</span></div><div class="slot-sub">${escapeHtml(slot.range_label)}</div><div class="slot-names">${namesHtml}</div><div class="slot-footer"><span class="badge ${isExplicit ? 'pref' : ''}">${isExplicit ? 'Manuel' : 'Défaut'}</span>${isCurrent ? '<span class="badge done">Actuel</span>' : ''}</div></button>`;
+    }).join('');
+  }
+  function openScheduleCellModal(periodKey) {
+    const slot = (scheduleData.slots || []).find(s => s.period_key === periodKey); if (!slot) return;
+    activeModalSlotKey = periodKey;
+    document.getElementById('cellModalTitle').textContent = `${PERIOD_LABELS[plannerPeriod] || plannerPeriod} — ${slot.label} (${periodKey})`;
+    document.getElementById('cellModalSub').textContent = slot.range_label;
+    document.getElementById('customCellLabel').value = ''; document.getElementById('customCellPercent').value = '80';
+    const selectedSet = new Set((slot.explicit_reward_ids || []).map(Number)), catalog = scheduleData.rewards || [], customAssigned = (slot.assignments || []).filter(a => a.is_catalog === 0);
+    const catalogHtml = catalog.map(r => { const checked = selectedSet.has(Number(r.id)); return `<label class="modal-check-item ${checked ? 'checked' : ''}"><input type="checkbox" value="${r.id}" ${checked ? 'checked' : ''} onchange="this.closest('.modal-check-item').classList.toggle('checked', this.checked)" />${renderEntityIcon(r.icon || 'trophy', 'challenge')}<div style="flex:1;min-width:0;"><div><strong>${escapeHtml(r.label)}</strong></div><div class="item-meta">Catalogue • ${r.target_percent}%</div></div></label>`; }).join('');
+    const customHtml = customAssigned.map(a => `<label class="modal-check-item checked"><input type="checkbox" value="${a.reward_id}" checked onchange="this.closest('.modal-check-item').classList.toggle('checked', this.checked)" />${renderEntityIcon(a.icon || 'trophy', 'challenge')}<div style="flex:1;min-width:0;"><div><strong>★ ${escapeHtml(a.label)}</strong></div><div class="item-meta">Hors catalogue • ${a.target_percent}%</div></div></label>`).join('');
+    document.getElementById('cellModalChecklist').innerHTML = (catalogHtml + customHtml) || '<p class="item-meta">Aucun challenge dans le catalogue pour cette période.</p>';
+    document.getElementById('scheduleCellModal').classList.remove('hidden');
+  }
+  function closeScheduleCellModal() { activeModalSlotKey = ''; document.getElementById('scheduleCellModal').classList.add('hidden'); }
+  function getCheckedModalRewardIds() { return [...document.querySelectorAll('#cellModalChecklist input[type="checkbox"]:checked')].map(cb => parseInt(cb.value, 10)).filter(n => !Number.isNaN(n)); }
+  async function saveScheduleCellModal() {
+    if (!activeModalSlotKey) return;
+    try { await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids: getCheckedModalRewardIds() }) }); showToast(`Planification enregistrée (${activeModalSlotKey})`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]); }
+    catch (e) { showToast(e.message); }
+  }
+  async function resetCellToDefault() {
+    if (!activeModalSlotKey) return;
+    try { await api(`/api/rewards/schedules?period=${plannerPeriod}&period_key=${encodeURIComponent(activeModalSlotKey)}`, { method: 'DELETE' }); showToast(`Retour à l'alternance par défaut (${activeModalSlotKey})`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]); }
+    catch (e) { showToast(e.message); }
+  }
+  async function addCustomChallengeToCell() {
+    if (!activeModalSlotKey) return;
+    const label = document.getElementById('customCellLabel').value.trim(), target_percent = parseInt(document.getElementById('customCellPercent').value, 10) || 80;
+    if (!label) return showToast('Saisissez un intitulé de challenge');
+    try {
+      const created = await api('/api/rewards/schedules/custom', { method: 'POST', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, target_percent, label, icon: getLibraryList('challenge')[0]?.slug || 'trophy' }) });
+      const currentIds = getCheckedModalRewardIds(); if (!currentIds.includes(created.reward_id)) currentIds.push(created.reward_id);
+      await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids: currentIds }) });
+      showToast('Challenge hors catalogue ajouté'); await loadSchedulePlanner(); openScheduleCellModal(activeModalSlotKey); await loadDashboard();
+    } catch (e) { showToast(e.message); }
+  }
+  async function repeatCellAhead(count) {
+    if (!activeModalSlotKey) return;
+    const ids = getCheckedModalRewardIds(); if (!ids.length) return showToast('Cochez au moins un challenge à reconduire');
+    const slots = scheduleData.slots || [], startIdx = slots.findIndex(s => s.period_key === activeModalSlotKey); if (startIdx < 0) return;
+    const targetSlots = slots.slice(startIdx, startIdx + count);
+    try {
+      for (const s of targetSlots) await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: s.period_key, reward_ids: ids }) });
+      showToast(`Reconduit sur ${targetSlots.length} période(s)`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]);
+    } catch (e) { showToast(e.message); }
+  }
+
+  async function purgeHistory() { if (!confirm("Supprimer définitivement tout l'historique ?")) return; const res = await api('/api/logs/purge', { method: 'DELETE' }); showToast(`${res.deleted} entrée(s) supprimée(s)`); await Promise.all([loadDashboard(), loadMonthlyChart(), loadTasks()]); }
+
+  if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  document.getElementById('loginPassword').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  (async function boot() {
+    await loadPublicMembers();
+    if (!token) return;
+    try { currentUser = await api('/api/me'); await enterApp(); } catch { doLogout(); }
+  })();
+</script>
+</body>
+</html>
