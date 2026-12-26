@@ -1,5 +1,5 @@
-const CACHE_NAME = 'maisonscore-v17-2-0';
-const ASSETS = ['/', '/static/index.html'];
+const CACHE_NAME = 'maisonscore-v17-2-1';
+const ASSETS = ['/', '/static/index.html', '/static/apple-touch-icon.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(

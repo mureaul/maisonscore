@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "19.0.1"
+APP_VERSION = "19.2.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1112,54 +1112,45 @@ class ZoneUpdate(BaseModel):
 class FrequencyCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=40)
     days_interval: Optional[int] = Field(default=None, ge=1, le=3650)
-    min_count: Optional[int] = Field(default=3, ge=1, le=999)
+    min_count: int = Field(default=3, ge=1, le=999)
 
 
 class FrequencyUpdate(BaseModel):
     name: str = Field(..., min_length=2, max_length=40)
     days_interval: Optional[int] = Field(default=None, ge=1, le=3650)
-    min_count: Optional[int] = Field(default=None, ge=1, le=999)
+    min_count: int = Field(default=3, ge=1, le=999)
 
 
 class TaskCreate(BaseModel):
     title: str = Field(..., min_length=2, max_length=120)
-    zone: str
-    frequency: str = "Hebdo"
+    zone: str = Field(..., min_length=1, max_length=40)
+    frequency: str = Field(default="Hebdo", min_length=1, max_length=40)
     start_mmdd: str = Field(default="01-01", pattern=r"^\d{2}-\d{2}$")
     end_mmdd: str = Field(default="12-31", pattern=r"^\d{2}-\d{2}$")
-    points: int = Field(default=20, ge=5, le=500)
+    points: int = Field(..., ge=1, le=500)
     child_bonus: int = Field(default=0, ge=0, le=200)
     icon: str = Field(default="broom", min_length=1, max_length=64)
     next_due: Optional[str] = None
 
 
 class TaskUpdate(BaseModel):
-    title: str = Field(..., min_length=2, max_length=120)
-    zone: str
-    frequency: str
-    points: int = Field(..., ge=5, le=500)
-    child_bonus: int = Field(default=0, ge=0, le=200)
-    icon: Optional[str] = Field(default=None, min_length=1, max_length=64)
-    next_due: str
-    start_mmdd: str = Field(default="01-01", pattern=r"^\d{2}-\d{2}$")
-    end_mmdd: str = Field(default="12-31", pattern=r"^\d{2}-\d{2}$")
-    active: int = Field(default=1, ge=0, le=1)
+    title: Optional[str] = None
+    zone: Optional[str] = None
+    frequency: Optional[str] = None
+    start_mmdd: Optional[str] = None
+    end_mmdd: Optional[str] = None
+    points: Optional[int] = Field(default=None, ge=1, le=500)
+    child_bonus: Optional[int] = Field(default=None, ge=0, le=200)
+    icon: Optional[str] = None
+    next_due: Optional[str] = None
+    active: Optional[int] = None
 
 
 class CompleteRequest(BaseModel):
     task_id: Optional[int] = None
     is_initiative: bool = False
     custom_title: Optional[str] = None
-    minutes_spent: Optional[int] = Field(default=None, ge=1, le=600)
-
-
-class ThresholdItem(BaseModel):
-    frequency: str
-    min_count: int = Field(..., ge=1, le=999)
-
-
-class ThresholdsUpdate(BaseModel):
-    thresholds: list[ThresholdItem]
+    minutes_spent: int = Field(default=15, ge=0, le=480)
 
 
 class RewardCreate(BaseModel):
@@ -1173,16 +1164,16 @@ class RewardUpdate(BaseModel):
     period: str = Field(..., pattern="^(week|month|year)$")
     target_percent: int = Field(..., ge=1, le=300)
     label: str = Field(..., min_length=2, max_length=120)
-    icon: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    icon: str = Field(default="trophy", min_length=1, max_length=64)
 
 
 class ScheduleAssignRequest(BaseModel):
     period: str = Field(..., pattern="^(week|month|year)$")
     period_key: str = Field(..., min_length=4, max_length=16)
-    reward_id: int = Field(..., ge=1)
+    reward_ids: list[int] = Field(default_factory=list)
 
 
-class CustomScheduleRewardCreate(BaseModel):
+class ScheduleCustomChallengeCreate(BaseModel):
     period: str = Field(..., pattern="^(week|month|year)$")
     period_key: str = Field(..., min_length=4, max_length=16)
     target_percent: int = Field(..., ge=1, le=300)
@@ -1190,13 +1181,7 @@ class CustomScheduleRewardCreate(BaseModel):
     icon: str = Field(default="trophy", min_length=1, max_length=64)
 
 
-class ScheduleSetRequest(BaseModel):
-    period: str = Field(..., pattern="^(week|month|year)$")
-    period_key: str = Field(..., min_length=4, max_length=16)
-    reward_ids: list[int | str | None] = Field(default_factory=list)
-
-
-def get_current_user(authorization: Optional[str] = Header(default=None)) -> sqlite3.Row:
+def get_current_user(authorization: Optional[str] = Header(default=None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Authentification requise")
     token = authorization.split(" ", 1)[1].strip()
@@ -1207,38 +1192,30 @@ def get_current_user(authorization: Optional[str] = Header(default=None)) -> sql
     ).fetchone()
     conn.close()
     if not row:
-        raise HTTPException(status_code=401, detail="Session invalide ou expirée")
-    return row
+        raise HTTPException(status_code=401, detail="Session expirée ou invalide")
+    return dict(row)
 
 
-def require_admin(user: sqlite3.Row = Depends(get_current_user)) -> sqlite3.Row:
+def require_admin(user: dict = Depends(get_current_user)) -> dict:
     if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Réservé à l'administrateur")
     return user
 
 
-def require_adult(user: sqlite3.Row = Depends(get_current_user)) -> sqlite3.Row:
+def require_adult(user: dict = Depends(get_current_user)) -> dict:
     if user["role"] not in ("admin", "parent"):
-        raise HTTPException(status_code=403, detail="Réservé aux parents et administrateur")
+        raise HTTPException(status_code=403, detail="Réservé aux parents / administrateur")
     return user
 
 
 @app.get("/", response_class=HTMLResponse)
-def index() -> HTMLResponse:
-    return HTMLResponse(content=(STATIC_DIR / "index.html").read_text(encoding="utf-8"))
-
-
-@app.get("/favicon.ico")
-def favicon() -> Response:
-    icon_file = STATIC_DIR / "favicon.ico"
-    if icon_file.exists():
-        return FileResponse(icon_file, media_type="image/x-icon")
-    return Response(status_code=204)
+def serve_ui() -> Response:
+    return FileResponse(BASE_DIR / "index.html", headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"})
 
 
 @app.get("/sw.js")
-def service_worker() -> FileResponse:
-    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+def serve_sw() -> Response:
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript", headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Service-Worker-Allowed": "/"})
 
 
 @app.get("/api/health")
@@ -1246,9 +1223,28 @@ def health() -> dict:
     return {"status": "ok", "version": APP_VERSION}
 
 
-# --- Backup BDD + purge ---
+@app.get("/api/settings")
+def get_settings(user: dict = Depends(get_current_user)) -> dict:
+    conn = get_conn()
+    pct = get_child_bonus_potential_percent(conn)
+    conn.close()
+    return {"child_bonus_potential_percent": pct}
+
+
+@app.put("/api/settings")
+def update_settings(payload: SettingsUpdate, admin: dict = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    conn.execute(
+        "INSERT INTO app_settings(key, value) VALUES('child_bonus_potential_percent', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (str(payload.child_bonus_potential_percent),),
+    )
+    conn.commit()
+    conn.close()
+    return {"ok": True, "child_bonus_potential_percent": payload.child_bonus_potential_percent}
+
+
 @app.get("/api/backup/settings")
-def get_backup_settings_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def api_get_backup_settings(admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
     cfg = get_backup_config(conn)
     conn.close()
@@ -1262,171 +1258,98 @@ def get_backup_settings_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
 
 
 @app.put("/api/backup/settings")
-def update_backup_settings_ep(req: BackupSettingsUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    resolved_dir = resolve_safe_backup_dir(req.path)
+def api_update_backup_settings(payload: BackupSettingsUpdate, admin: dict = Depends(require_admin)) -> dict:
+    resolved_dir = resolve_safe_backup_dir(payload.path)
     conn = get_conn()
-    set_setting_value(conn, "backup_enabled", "1" if req.enabled else "0")
-    set_setting_value(conn, "backup_frequency", req.frequency)
+    set_setting_value(conn, "backup_enabled", "1" if payload.enabled else "0")
+    set_setting_value(conn, "backup_frequency", payload.frequency)
     set_setting_value(conn, "backup_path", str(resolved_dir))
-    set_setting_value(conn, "backup_keep_count", str(req.keep_count))
+    set_setting_value(conn, "backup_keep_count", str(payload.keep_count))
     conn.commit()
     conn.close()
-    return {"ok": True, "path": str(resolved_dir)}
-
-
-@app.post("/api/backup/run")
-def run_backup_now_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    return run_db_backup_and_purge(update_last_run=True)
+    return {"ok": True, "path": str(resolved_dir), "keep_count": payload.keep_count, "frequency": payload.frequency, "enabled": payload.enabled}
 
 
 @app.get("/api/backup/list")
-def list_backups_ep(admin: sqlite3.Row = Depends(require_admin)) -> list[dict]:
+def api_list_backups(admin: dict = Depends(require_admin)) -> list[dict]:
     conn = get_conn()
     cfg = get_backup_config(conn)
     conn.close()
-    backup_dir = resolve_safe_backup_dir(cfg["backup_path"])
+    try:
+        backup_dir = resolve_safe_backup_dir(cfg["backup_path"])
+    except Exception:
+        return []
     files = sorted(backup_dir.glob("maisonscore_*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
     return [
         {
-            "filename": p.name,
-            "size_bytes": p.stat().st_size,
-            "modified_at": datetime.fromtimestamp(p.stat().st_mtime, tz=timezone.utc).isoformat(),
+            "filename": f.name,
+            "path": str(f),
+            "size_bytes": f.stat().st_size,
+            "modified_at": datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc).isoformat(),
         }
-        for p in files[:50]
+        for f in files
     ]
 
 
-# --- Backup code source GitHub ---
+@app.post("/api/backup/run")
+def api_run_backup(admin: dict = Depends(require_admin)) -> dict:
+    return run_db_backup_and_purge()
+
+
 @app.get("/api/github-backup/settings")
-def get_github_backup_settings_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def api_get_github_settings(admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    data = get_github_config(conn, include_token=False)
+    cfg = get_github_config(conn, include_token=False)
     conn.close()
-    return data
+    return cfg
 
 
 @app.put("/api/github-backup/settings")
-def update_github_backup_settings_ep(req: GithubBackupSettingsUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def api_update_github_settings(payload: GithubBackupSettingsUpdate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    set_setting_value(conn, "github_backup_enabled", "1" if req.enabled else "0")
-    set_setting_value(conn, "github_auto_on_version", "1" if req.auto_on_version else "0")
-    set_setting_value(conn, "github_repo_url", req.repo_url.strip())
-    set_setting_value(conn, "github_branch", req.branch.strip() or "main")
-    set_setting_value(conn, "github_target_folder", req.target_folder.strip().strip("/") or "maisonscore")
-    if req.local_repo_dir and req.local_repo_dir.strip():
-        set_setting_value(conn, "github_local_repo_dir", req.local_repo_dir.strip())
-    if req.token is not None and req.token.strip():
-        set_setting_value(conn, "github_token", req.token.strip())
+    set_setting_value(conn, "github_backup_enabled", "1" if payload.enabled else "0")
+    set_setting_value(conn, "github_auto_on_version", "1" if payload.auto_on_version else "0")
+    set_setting_value(conn, "github_repo_url", payload.repo_url.strip())
+    set_setting_value(conn, "github_branch", payload.branch.strip() or "main")
+    set_setting_value(conn, "github_target_folder", payload.target_folder.strip().strip("/") or "maisonscore")
+    if payload.local_repo_dir.strip():
+        set_setting_value(conn, "github_local_repo_dir", payload.local_repo_dir.strip())
+    if payload.token is not None and payload.token.strip() != "":
+        set_setting_value(conn, "github_token", payload.token.strip())
     conn.commit()
+    cfg = get_github_config(conn, include_token=False)
     conn.close()
-    return {"ok": True}
+    return {"ok": True, **cfg}
 
 
 @app.post("/api/github-backup/run")
-def run_github_backup_now_ep(force: bool = True, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    result = run_github_source_backup(force=force)
-    if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result.get("detail", "Échec de la sauvegarde GitHub"))
-    return result
-
-
-# --- Endpoints existants ---
-@app.get("/api/settings")
-def get_settings(user: sqlite3.Row = Depends(get_current_user)) -> dict:
-    conn = get_conn()
-    pct = get_child_bonus_potential_percent(conn)
-    conn.close()
-    return {"child_bonus_potential_percent": pct}
-
-
-@app.put("/api/settings")
-def update_settings(req: SettingsUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    set_setting_value(conn, "child_bonus_potential_percent", str(req.child_bonus_potential_percent))
-    conn.commit()
-    conn.close()
-    return {"ok": True, "child_bonus_potential_percent": req.child_bonus_potential_percent}
-
-
-@app.get("/api/icons")
-def list_icons(kind: Optional[str] = Query(default=None, pattern="^(chore|challenge|avatar)$"), user: sqlite3.Row = Depends(get_current_user)) -> list[dict]:
-    conn = get_conn()
-    rows = conn.execute(
-        "SELECT id, kind, slug, label, svg_body, sort_order FROM icon_library WHERE kind = ? ORDER BY lower(label) ASC, id ASC", (kind,)
-    ).fetchall() if kind else conn.execute(
-        "SELECT id, kind, slug, label, svg_body, sort_order FROM icon_library ORDER BY kind ASC, lower(label) ASC, id ASC"
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
-@app.post("/api/icons")
-def create_icon(req: IconCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    slug = req.slug.strip().lower()
-    if not SLUG_RE.match(slug):
-        raise HTTPException(status_code=400, detail="Identifiant invalide")
-    svg_body = validate_and_normalize_svg(req.svg)
-    conn = get_conn()
-    try:
-        max_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM icon_library WHERE kind = ?", (req.kind,)).fetchone()["n"]
-        cur = conn.execute("INSERT INTO icon_library(kind, slug, label, svg_body, sort_order) VALUES(?, ?, ?, ?, ?)", (req.kind, slug, req.label.strip(), svg_body, max_order))
-        conn.commit()
-        row = conn.execute("SELECT id, kind, slug, label, svg_body, sort_order FROM icon_library WHERE id = ?", (cur.lastrowid,)).fetchone()
-    except sqlite3.IntegrityError:
-        conn.close()
-        raise HTTPException(status_code=409, detail="Identifiant déjà existant")
-    conn.close()
-    return dict(row)
-
-
-@app.put("/api/icons/{icon_id}")
-def update_icon(icon_id: int, req: IconUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    existing = conn.execute("SELECT * FROM icon_library WHERE id = ?", (icon_id,)).fetchone()
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Icône introuvable")
-    svg_body = validate_and_normalize_svg(req.svg) if req.svg is not None and req.svg.strip() else existing["svg_body"]
-    conn.execute("UPDATE icon_library SET label = ?, svg_body = ? WHERE id = ?", (req.label.strip(), svg_body, icon_id))
-    conn.commit()
-    row = conn.execute("SELECT id, kind, slug, label, svg_body, sort_order FROM icon_library WHERE id = ?", (icon_id,)).fetchone()
-    conn.close()
-    return dict(row)
-
-
-@app.delete("/api/icons/{icon_id}")
-def delete_icon(icon_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    row = conn.execute("SELECT * FROM icon_library WHERE id = ?", (icon_id,)).fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Icône introuvable")
-    conn.execute("DELETE FROM icon_library WHERE id = ?", (icon_id,))
-    conn.commit()
-    conn.close()
-    return {"ok": True}
+def api_run_github_backup(force: bool = Query(default=True), admin: dict = Depends(require_admin)) -> dict:
+    res = run_github_source_backup(force=force)
+    if not res.get("ok"):
+        raise HTTPException(status_code=500, detail=res.get("detail", "Erreur lors de la sauvegarde GitHub"))
+    return res
 
 
 @app.get("/api/members/public")
 def list_members_public() -> list[dict]:
     conn = get_conn()
-    rows = conn.execute("SELECT id, name, role, color, COALESCE(icon, 'memoji_1') AS icon FROM members ORDER BY lower(name) ASC, id ASC").fetchall()
+    rows = conn.execute("SELECT name, role, color, COALESCE(icon, 'memoji_1') AS icon FROM members ORDER BY id").fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 @app.post("/api/login")
-def login(req: LoginRequest) -> dict:
+def login(payload: LoginRequest) -> dict:
     conn = get_conn()
-    member = conn.execute("SELECT id, name, role, color, COALESCE(icon, 'memoji_1') AS icon, password_hash FROM members WHERE lower(name) = lower(?)", (req.name.strip(),)).fetchone()
-    if not member or not verify_password(req.password, member["password_hash"]):
+    member = conn.execute("SELECT * FROM members WHERE name = ?", (payload.name.strip(),)).fetchone()
+    if not member or not verify_password(payload.password, member["password_hash"]):
         conn.close()
         raise HTTPException(status_code=401, detail="Identifiants invalides")
     token = secrets.token_urlsafe(32)
     conn.execute("INSERT INTO sessions(token, member_id, created_at) VALUES(?, ?, ?)", (token, member["id"], now_iso()))
     conn.commit()
     conn.close()
-    return {"token": token, "user": {"id": member["id"], "name": member["name"], "role": member["role"], "color": member["color"], "icon": member["icon"]}}
+    return {"token": token, "user": {"id": member["id"], "name": member["name"], "role": member["role"], "color": member["color"], "icon": member["icon"] or "memoji_1"}}
 
 
 @app.post("/api/logout")
@@ -1441,46 +1364,123 @@ def logout(authorization: Optional[str] = Header(default=None)) -> dict:
 
 
 @app.get("/api/me")
-def me(user: sqlite3.Row = Depends(get_current_user)) -> dict:
-    return dict(user)
+def me(user: dict = Depends(get_current_user)) -> dict:
+    return user
 
 
-@app.get("/api/meta")
-def get_meta(user: sqlite3.Row = Depends(get_current_user)) -> dict:
+@app.get("/api/icons")
+def list_icons(kind: Optional[str] = Query(default=None), user: dict = Depends(get_current_user)) -> list[dict]:
     conn = get_conn()
-    levels = conn.execute("SELECT id, name, sort_order FROM levels ORDER BY sort_order ASC, lower(name) ASC, id ASC").fetchall()
-    zones = conn.execute("SELECT z.id, z.name, z.level_id, z.sort_order, l.name AS level_name FROM zones z LEFT JOIN levels l ON l.id = z.level_id ORDER BY COALESCE(l.sort_order, 999) ASC, lower(z.name) ASC, z.id ASC").fetchall()
-    frequencies = conn.execute("SELECT f.id, f.name, f.days_interval, f.sort_order, COALESCE(pt.min_count, 3) AS min_count FROM frequencies f LEFT JOIN preference_thresholds pt ON pt.frequency = f.name ORDER BY CASE WHEN f.days_interval IS NULL THEN 999999 ELSE f.days_interval END ASC, lower(f.name) ASC, f.id ASC").fetchall()
+    if kind:
+        rows = conn.execute("SELECT * FROM icon_library WHERE kind = ? ORDER BY LOWER(label), id", (kind,)).fetchall()
+    else:
+        rows = conn.execute("SELECT * FROM icon_library ORDER BY kind, LOWER(label), id").fetchall()
     conn.close()
-    return {"levels": [dict(r) for r in levels], "zones": [dict(r) for r in zones], "frequencies": [dict(r) for r in frequencies]}
+    return [dict(r) for r in rows]
 
 
-@app.post("/api/levels")
-def create_level(req: LevelCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+@app.post("/api/icons")
+def create_icon(payload: IconCreate, admin: dict = Depends(require_admin)) -> dict:
+    slug = payload.slug.strip().lower()
+    if not SLUG_RE.match(slug):
+        raise HTTPException(status_code=400, detail="Identifiant slug invalide (2-40 car. a-z, 0-9, _ ou -)")
+    svg_body = validate_and_normalize_svg(payload.svg)
     conn = get_conn()
-    order_val = req.sort_order if req.sort_order is not None else conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM levels").fetchone()["n"]
-    cur = conn.execute("INSERT INTO levels(name, sort_order) VALUES(?, ?)", (req.name.strip(), order_val))
-    conn.commit()
-    conn.close()
-    return {"id": cur.lastrowid, "name": req.name.strip(), "sort_order": order_val}
-
-
-@app.put("/api/levels/{level_id}")
-def update_level(level_id: int, req: LevelUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    row = conn.execute("SELECT id, sort_order FROM levels WHERE id = ?", (level_id,)).fetchone()
-    if not row:
+    try:
+        cur = conn.execute("INSERT INTO icon_library(kind, slug, label, svg_body, sort_order) VALUES(?, ?, ?, ?, 99)", (payload.kind, slug, payload.label.strip(), svg_body))
+        conn.commit()
+        new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
         conn.close()
-        raise HTTPException(status_code=404, detail="Niveau introuvable")
-    conn.execute("UPDATE levels SET name = ?, sort_order = ? WHERE id = ?", (req.name.strip(), req.sort_order if req.sort_order is not None else row["sort_order"], level_id))
+        raise HTTPException(status_code=409, detail="Ce slug existe déjà dans cette bibliothèque")
+    conn.close()
+    return {"id": new_id, "kind": payload.kind, "slug": slug, "label": payload.label.strip(), "svg_body": svg_body}
+
+
+@app.put("/api/icons/{icon_id}")
+def update_icon(icon_id: int, payload: IconUpdate, admin: dict = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    existing = conn.execute("SELECT * FROM icon_library WHERE id = ?", (icon_id,)).fetchone()
+    if not existing:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Icône introuvable")
+    svg_body = validate_and_normalize_svg(payload.svg) if payload.svg is not None else existing["svg_body"]
+    conn.execute("UPDATE icon_library SET label = ?, svg_body = ? WHERE id = ?", (payload.label.strip(), svg_body, icon_id))
     conn.commit()
     conn.close()
     return {"ok": True}
 
 
-@app.delete("/api/levels/{level_id}")
-def delete_level(level_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+@app.delete("/api/icons/{icon_id}")
+def delete_icon(icon_id: int, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
+    existing = conn.execute("SELECT * FROM icon_library WHERE id = ?", (icon_id,)).fetchone()
+    if not existing:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Icône introuvable")
+    if conn.execute("SELECT COUNT(*) AS c FROM icon_library WHERE kind = ?", (existing["kind"],)).fetchone()["c"] <= 1:
+        conn.close()
+        raise HTTPException(status_code=400, detail="Impossible de supprimer la dernière icône de cette bibliothèque")
+    fallback = conn.execute("SELECT slug FROM icon_library WHERE kind = ? AND id != ? ORDER BY LOWER(label), id LIMIT 1", (existing["kind"], icon_id)).fetchone()["slug"]
+    if existing["kind"] == "chore":
+        conn.execute("UPDATE tasks SET icon = ? WHERE icon = ?", (fallback, existing["slug"]))
+    elif existing["kind"] == "challenge":
+        conn.execute("UPDATE reward_thresholds SET icon = ? WHERE icon = ?", (fallback, existing["slug"]))
+    elif existing["kind"] == "avatar":
+        conn.execute("UPDATE members SET icon = ? WHERE icon = ?", (fallback, existing["slug"]))
+    conn.execute("DELETE FROM icon_library WHERE id = ?", (icon_id,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
+@app.get("/api/meta")
+def get_meta(user: dict = Depends(get_current_user)) -> dict:
+    conn = get_conn()
+    levels = [dict(r) for r in conn.execute("SELECT * FROM levels ORDER BY sort_order ASC, LOWER(name) ASC, id ASC").fetchall()]
+    zones = [dict(r) for r in conn.execute("SELECT z.*, l.name AS level_name, COALESCE(l.sort_order, 999) AS level_order FROM zones z LEFT JOIN levels l ON l.id = z.level_id ORDER BY COALESCE(l.sort_order, 999) ASC, LOWER(z.name) ASC, z.id ASC").fetchall()]
+    frequencies = [dict(r) for r in conn.execute("SELECT f.*, COALESCE(pt.min_count, 3) AS min_count FROM frequencies f LEFT JOIN preference_thresholds pt ON pt.frequency = f.name ORDER BY CASE WHEN f.days_interval IS NULL THEN 999999 ELSE f.days_interval END ASC, LOWER(f.name) ASC, f.id ASC").fetchall()]
+    conn.close()
+    return {"levels": levels, "zones": zones, "frequencies": frequencies}
+
+
+@app.post("/api/levels")
+def create_level(payload: LevelCreate, admin: dict = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    order = payload.sort_order if payload.sort_order is not None else int(conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM levels").fetchone()["n"])
+    try:
+        cur = conn.execute("INSERT INTO levels(name, sort_order) VALUES(?, ?)", (payload.name.strip(), order))
+        conn.commit()
+        new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Ce niveau existe déjà")
+    conn.close()
+    return {"id": new_id, "name": payload.name.strip(), "sort_order": order}
+
+
+@app.put("/api/levels/{level_id}")
+def update_level(level_id: int, payload: LevelUpdate, admin: dict = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    row = conn.execute("SELECT * FROM levels WHERE id = ?", (level_id,)).fetchone()
+    if not row:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Niveau introuvable")
+    new_order = payload.sort_order if payload.sort_order is not None else row["sort_order"]
+    try:
+        conn.execute("UPDATE levels SET name = ?, sort_order = ? WHERE id = ?", (payload.name.strip(), new_order, level_id))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Ce nom de niveau existe déjà")
+    conn.close()
+    return {"ok": True}
+
+
+@app.delete("/api/levels/{level_id}")
+def delete_level(level_id: int, admin: dict = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    conn.execute("UPDATE zones SET level_id = NULL WHERE level_id = ?", (level_id,))
     conn.execute("DELETE FROM levels WHERE id = ?", (level_id,))
     conn.commit()
     conn.close()
@@ -1488,34 +1488,42 @@ def delete_level(level_id: int, admin: sqlite3.Row = Depends(require_admin)) -> 
 
 
 @app.post("/api/zones")
-def create_zone(req: ZoneCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def create_zone(payload: ZoneCreate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    max_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM zones").fetchone()["n"]
-    cur = conn.execute("INSERT INTO zones(name, level_id, sort_order) VALUES(?, ?, ?)", (req.name.strip(), req.level_id, max_order))
-    conn.commit()
+    try:
+        cur = conn.execute("INSERT INTO zones(name, level_id, sort_order) VALUES(?, ?, 99)", (payload.name.strip(), payload.level_id))
+        conn.commit()
+        new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Cette zone existe déjà")
     conn.close()
-    return {"id": cur.lastrowid, "name": req.name.strip(), "level_id": req.level_id}
+    return {"id": new_id, "name": payload.name.strip(), "level_id": payload.level_id}
 
 
 @app.put("/api/zones/{zone_id}")
-def update_zone(zone_id: int, req: ZoneUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def update_zone(zone_id: int, payload: ZoneUpdate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    old = conn.execute("SELECT name, level_id FROM zones WHERE id = ?", (zone_id,)).fetchone()
+    old = conn.execute("SELECT name FROM zones WHERE id = ?", (zone_id,)).fetchone()
     if not old:
         conn.close()
         raise HTTPException(status_code=404, detail="Zone introuvable")
-    new_name = req.name.strip()
-    conn.execute("UPDATE zones SET name = ?, level_id = ? WHERE id = ?", (new_name, req.level_id if req.level_id is not None else old["level_id"], zone_id))
-    if new_name != old["name"]:
-        conn.execute("UPDATE tasks SET zone = ? WHERE zone = ?", (new_name, old["name"]))
-        conn.execute("UPDATE completion_logs SET zone = ? WHERE zone = ?", (new_name, old["name"]))
-    conn.commit()
+    try:
+        new_name = payload.name.strip()
+        conn.execute("UPDATE zones SET name = ?, level_id = ? WHERE id = ?", (new_name, payload.level_id, zone_id))
+        if new_name != old["name"]:
+            conn.execute("UPDATE tasks SET zone = ? WHERE zone = ?", (new_name, old["name"]))
+            conn.execute("UPDATE completion_logs SET zone = ? WHERE zone = ?", (new_name, old["name"]))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Ce nom de zone existe déjà")
     conn.close()
     return {"ok": True}
 
 
 @app.delete("/api/zones/{zone_id}")
-def delete_zone(zone_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def delete_zone(zone_id: int, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
     conn.execute("DELETE FROM zones WHERE id = ?", (zone_id,))
     conn.commit()
@@ -1524,39 +1532,49 @@ def delete_zone(zone_id: int, admin: sqlite3.Row = Depends(require_admin)) -> di
 
 
 @app.post("/api/frequencies")
-def create_frequency(req: FrequencyCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def create_frequency(payload: FrequencyCreate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    max_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM frequencies").fetchone()["n"]
-    cur = conn.execute("INSERT INTO frequencies(name, days_interval, sort_order) VALUES(?, ?, ?)", (req.name.strip(), req.days_interval, max_order))
-    set_setting_value(conn, f"freq_min_{req.name.strip()}", str(req.min_count or 3))
-    conn.execute("INSERT INTO preference_thresholds(frequency, min_count) VALUES(?, ?) ON CONFLICT(frequency) DO UPDATE SET min_count = excluded.min_count", (req.name.strip(), req.min_count or 3))
-    conn.commit()
+    name = payload.name.strip()
+    try:
+        cur = conn.execute("INSERT INTO frequencies(name, days_interval, sort_order) VALUES(?, ?, 99)", (name, payload.days_interval))
+        conn.execute("INSERT OR REPLACE INTO preference_thresholds(frequency, min_count) VALUES(?, ?)", (name, payload.min_count))
+        conn.commit()
+        new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Cette fréquence existe déjà")
     conn.close()
-    return {"id": cur.lastrowid, "name": req.name.strip(), "days_interval": req.days_interval}
+    return {"id": new_id, "name": name, "days_interval": payload.days_interval, "min_count": payload.min_count}
 
 
 @app.put("/api/frequencies/{freq_id}")
-def update_frequency(freq_id: int, req: FrequencyUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def update_frequency(freq_id: int, payload: FrequencyUpdate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
     old = conn.execute("SELECT name FROM frequencies WHERE id = ?", (freq_id,)).fetchone()
     if not old:
         conn.close()
         raise HTTPException(status_code=404, detail="Fréquence introuvable")
-    new_name = req.name.strip()
-    conn.execute("UPDATE frequencies SET name = ?, days_interval = ? WHERE id = ?", (new_name, req.days_interval, freq_id))
-    if new_name != old["name"]:
-        conn.execute("UPDATE tasks SET frequency = ? WHERE frequency = ?", (new_name, old["name"]))
-        conn.execute("UPDATE preference_thresholds SET frequency = ? WHERE frequency = ?", (new_name, old["name"]))
-    if req.min_count is not None:
-        conn.execute("INSERT INTO preference_thresholds(frequency, min_count) VALUES(?, ?) ON CONFLICT(frequency) DO UPDATE SET min_count = excluded.min_count", (new_name, req.min_count))
-    conn.commit()
+    try:
+        new_name = payload.name.strip()
+        conn.execute("UPDATE frequencies SET name = ?, days_interval = ? WHERE id = ?", (new_name, payload.days_interval, freq_id))
+        if new_name != old["name"]:
+            conn.execute("UPDATE tasks SET frequency = ? WHERE frequency = ?", (new_name, old["name"]))
+            conn.execute("DELETE FROM preference_thresholds WHERE frequency = ?", (old["name"],))
+        conn.execute("INSERT OR REPLACE INTO preference_thresholds(frequency, min_count) VALUES(?, ?)", (new_name, payload.min_count))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Ce nom de fréquence existe déjà")
     conn.close()
     return {"ok": True}
 
 
 @app.delete("/api/frequencies/{freq_id}")
-def delete_frequency(freq_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def delete_frequency(freq_id: int, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
+    row = conn.execute("SELECT name FROM frequencies WHERE id = ?", (freq_id,)).fetchone()
+    if row:
+        conn.execute("DELETE FROM preference_thresholds WHERE frequency = ?", (row["name"],))
     conn.execute("DELETE FROM frequencies WHERE id = ?", (freq_id,))
     conn.commit()
     conn.close()
@@ -1564,48 +1582,66 @@ def delete_frequency(freq_id: int, admin: sqlite3.Row = Depends(require_admin)) 
 
 
 @app.get("/api/members")
-def list_members(admin: sqlite3.Row = Depends(require_admin)) -> list[dict]:
+def list_members(admin: dict = Depends(require_admin)) -> list[dict]:
     conn = get_conn()
-    rows = conn.execute("SELECT id, name, role, color, COALESCE(icon, 'memoji_1') AS icon, created_at FROM members ORDER BY lower(name) ASC, id ASC").fetchall()
+    rows = conn.execute("SELECT id, name, role, color, COALESCE(icon, 'memoji_1') AS icon, created_at FROM members ORDER BY id").fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
 
 @app.post("/api/members")
-def create_member(req: MemberCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def create_member(payload: MemberCreate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    icon = sanitize_icon(conn, req.icon, "avatar")
-    cur = conn.execute("INSERT INTO members(name, role, password_hash, color, icon, created_at) VALUES(?, ?, ?, ?, ?, ?)", (req.name.strip(), req.role, hash_password(req.password), req.color, icon, now_iso()))
-    conn.commit()
+    icon = sanitize_icon(conn, payload.icon, "avatar")
+    try:
+        cur = conn.execute("INSERT INTO members(name, role, password_hash, color, icon, created_at) VALUES(?, ?, ?, ?, ?, ?)", (payload.name.strip(), payload.role, hash_password(payload.password), payload.color, icon, now_iso()))
+        conn.commit()
+        new_id = cur.lastrowid
+    except sqlite3.IntegrityError:
+        conn.close()
+        raise HTTPException(status_code=409, detail="Ce nom de membre existe déjà")
     conn.close()
-    return {"id": cur.lastrowid, "name": req.name.strip(), "role": req.role, "color": req.color, "icon": icon}
+    return {"id": new_id, "name": payload.name.strip(), "role": payload.role, "color": payload.color, "icon": icon}
 
 
 @app.put("/api/members/{member_id}")
-def update_member(member_id: int, req: MemberUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def update_member(member_id: int, payload: MemberUpdate, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    if req.color:
-        conn.execute("UPDATE members SET color = ? WHERE id = ?", (req.color, member_id))
-    if req.role:
-        conn.execute("UPDATE members SET role = ? WHERE id = ?", (req.role, member_id))
-    if req.icon is not None:
-        conn.execute("UPDATE members SET icon = ? WHERE id = ?", (sanitize_icon(conn, req.icon, "avatar"), member_id))
-    conn.commit()
+    fields, values = [], []
+    if payload.color is not None:
+        fields.append("color = ?")
+        values.append(payload.color)
+    if payload.role is not None:
+        fields.append("role = ?")
+        values.append(payload.role)
+    if payload.icon is not None:
+        fields.append("icon = ?")
+        values.append(sanitize_icon(conn, payload.icon, "avatar"))
+    if fields:
+        values.append(member_id)
+        conn.execute(f"UPDATE members SET {', '.join(fields)} WHERE id = ?", values)
+        conn.commit()
     conn.close()
     return {"ok": True}
 
 
 @app.put("/api/members/{member_id}/password")
-def reset_member_password(member_id: int, req: PasswordResetRequest, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def reset_member_password(member_id: int, payload: PasswordResetRequest, admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    conn.execute("UPDATE members SET password_hash = ? WHERE id = ?", (hash_password(req.new_password), member_id))
+    if not conn.execute("SELECT id FROM members WHERE id = ?", (member_id,)).fetchone():
+        conn.close()
+        raise HTTPException(status_code=404, detail="Membre introuvable")
+    conn.execute("UPDATE members SET password_hash = ? WHERE id = ?", (hash_password(payload.new_password), member_id))
+    conn.execute("DELETE FROM sessions WHERE member_id = ?", (member_id,))
     conn.commit()
     conn.close()
     return {"ok": True}
 
 
 @app.delete("/api/members/{member_id}")
-def delete_member(member_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def delete_member(member_id: int, admin: dict = Depends(require_admin)) -> dict:
+    if member_id == admin["id"]:
+        raise HTTPException(status_code=400, detail="Impossible de supprimer votre propre compte")
     conn = get_conn()
     conn.execute("DELETE FROM members WHERE id = ?", (member_id,))
     conn.commit()
@@ -1614,70 +1650,78 @@ def delete_member(member_id: int, admin: sqlite3.Row = Depends(require_admin)) -
 
 
 @app.get("/api/tasks")
-def list_tasks(zone: Optional[str] = None, include_inactive: bool = False, include_out_of_season: bool = False, user: sqlite3.Row = Depends(get_current_user)) -> list[dict]:
+def list_tasks(
+    include_inactive: bool = False,
+    include_out_of_season: bool = False,
+    include_future: bool = False,
+    user: dict = Depends(get_current_user),
+) -> list[dict]:
     conn = get_conn()
-    is_adult = user["role"] in ("admin", "parent")
-    freq_map = get_frequency_map(conn)
     query = """
-        SELECT t.*, COALESCE(t.icon, 'broom') AS icon,
-               CASE WHEN EXISTS (SELECT 1 FROM completion_logs cl WHERE cl.task_id = t.id AND cl.status = 'pending') THEN 1 ELSE 0 END AS pending_validation,
-               (SELECT MAX(cl2.created_at) FROM completion_logs cl2 WHERE cl2.task_id = t.id AND cl2.status = 'approved') AS last_validated_at
-        FROM tasks t WHERE 1=1
+        SELECT t.*,
+               EXISTS(
+                   SELECT 1 FROM completion_logs cl
+                   WHERE cl.task_id = t.id AND cl.status = 'pending'
+               ) AS pending_validation,
+               (
+                   SELECT MAX(cl.created_at) FROM completion_logs cl
+                   WHERE cl.task_id = t.id AND cl.status = 'approved'
+               ) AS last_validated_at
+        FROM tasks t
     """
-    params: list = []
-    if not (include_inactive and is_adult):
-        query += " AND t.active = 1"
-    if zone:
-        query += " AND t.zone = ?"
-        params.append(zone)
-    query += " ORDER BY t.next_due ASC, t.points DESC"
-    rows = conn.execute(query, params).fetchall()
+    if not include_inactive:
+        query += " WHERE t.active = 1"
+    query += " ORDER BY t.zone, t.next_due, t.title"
+    rows = conn.execute(query).fetchall()
     conn.close()
-    today = date.today()
-    show_all = is_adult and include_out_of_season
+
     result = []
+    today = date.today()
     for r in rows:
         item = dict(r)
-        item["in_season"] = is_in_validity_period(item["start_mmdd"], item["end_mmdd"], today)
-        item["in_current_frequency_period"] = is_in_frequency_period(item["next_due"], item["frequency"], freq_map, today)
-        if show_all or (item["in_season"] and item["in_current_frequency_period"]):
-            result.append(item)
+        item["icon"] = item.get("icon") or "broom"
+        in_season = is_in_validity_period(item["start_mmdd"], item["end_mmdd"], today)
+        item["in_season"] = in_season
+        if not include_inactive and not include_out_of_season and not in_season:
+            continue
+        result.append(item)
     return result
 
 
 @app.post("/api/tasks")
-def create_task(req: TaskCreate, user: sqlite3.Row = Depends(require_adult)) -> dict:
+def create_task(payload: TaskCreate, adult: dict = Depends(require_adult)) -> dict:
+    due = payload.next_due or date.today().isoformat()
     conn = get_conn()
-    icon = sanitize_icon(conn, req.icon, "chore")
+    icon = sanitize_icon(conn, payload.icon, "chore")
     cur = conn.execute(
         "INSERT INTO tasks(title, zone, frequency, start_mmdd, end_mmdd, points, child_bonus, icon, next_due, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        (req.title.strip(), req.zone, req.frequency, req.start_mmdd, req.end_mmdd, req.points, req.child_bonus, icon, req.next_due or date.today().isoformat()),
+        (payload.title.strip(), payload.zone.strip(), payload.frequency.strip(), payload.start_mmdd, payload.end_mmdd, payload.points, payload.child_bonus, icon, due),
     )
     conn.commit()
-    row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
+    new_id = cur.lastrowid
     conn.close()
-    return dict(row)
+    return {"id": new_id, "ok": True}
 
 
 @app.put("/api/tasks/{task_id}")
-def update_task(task_id: int, req: TaskUpdate, user: sqlite3.Row = Depends(require_adult)) -> dict:
+def update_task(task_id: int, payload: TaskUpdate, adult: dict = Depends(require_adult)) -> dict:
     conn = get_conn()
-    existing = conn.execute("SELECT icon FROM tasks WHERE id = ?", (task_id,)).fetchone()
-    if not existing:
+    if not conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone():
         conn.close()
         raise HTTPException(status_code=404, detail="Tâche introuvable")
-    icon = sanitize_icon(conn, req.icon, "chore") if req.icon is not None else existing["icon"]
-    conn.execute(
-        "UPDATE tasks SET title = ?, zone = ?, frequency = ?, points = ?, child_bonus = ?, icon = ?, next_due = ?, start_mmdd = ?, end_mmdd = ?, active = ? WHERE id = ?",
-        (req.title.strip(), req.zone, req.frequency, req.points, req.child_bonus, icon, req.next_due, req.start_mmdd, req.end_mmdd, req.active, task_id),
-    )
-    conn.commit()
+    data = payload.model_dump(exclude_none=True)
+    if "icon" in data:
+        data["icon"] = sanitize_icon(conn, data["icon"], "chore")
+    if data:
+        set_clause = ", ".join(f"{k} = ?" for k in data.keys())
+        conn.execute(f"UPDATE tasks SET {set_clause} WHERE id = ?", (*data.values(), task_id))
+        conn.commit()
     conn.close()
     return {"ok": True}
 
 
 @app.delete("/api/tasks/{task_id}")
-def delete_task(task_id: int, user: sqlite3.Row = Depends(require_adult)) -> dict:
+def delete_task(task_id: int, adult: dict = Depends(require_adult)) -> dict:
     conn = get_conn()
     conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
     conn.commit()
@@ -1685,296 +1729,102 @@ def delete_task(task_id: int, user: sqlite3.Row = Depends(require_adult)) -> dic
     return {"ok": True}
 
 
+@app.get("/api/preferences")
+def get_preferences(user: dict = Depends(get_current_user)) -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute(
+        """
+        SELECT t.*, COUNT(cl.id) AS done_count, COALESCE(pt.min_count, 3) AS min_count,
+               EXISTS(SELECT 1 FROM completion_logs p WHERE p.task_id = t.id AND p.status = 'pending') AS pending_validation
+        FROM tasks t
+        JOIN completion_logs cl ON cl.task_id = t.id AND cl.member_id = ? AND cl.status = 'approved'
+        LEFT JOIN preference_thresholds pt ON pt.frequency = t.frequency
+        WHERE t.active = 1
+        GROUP BY t.id
+        HAVING done_count >= min_count
+        ORDER BY done_count DESC, t.title ASC
+        """,
+        (user["id"],),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 @app.post("/api/complete")
-def complete_task(req: CompleteRequest, user: sqlite3.Row = Depends(get_current_user)) -> dict:
+def complete_task(payload: CompleteRequest, user: dict = Depends(get_current_user)) -> dict:
     conn = get_conn()
     status = "pending" if user["role"] == "enfant" else "approved"
-    reviewed_by = user["id"] if status == "approved" else None
-    icon = "sparkle"
-    if req.is_initiative:
-        if not req.custom_title or not req.custom_title.strip():
-            conn.close()
-            raise HTTPException(status_code=400, detail="Intitulé requis pour une initiative")
-        minutes = req.minutes_spent or 15
+    reviewed_by = None if status == "pending" else user["id"]
+
+    if payload.is_initiative:
+        title = (payload.custom_title or "Initiative personnelle").strip()
+        minutes = max(0, int(payload.minutes_spent or 0))
         points = max(5, minutes)
-        task_id, title, zone = None, req.custom_title.strip(), "Initiative"
-    else:
-        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (req.task_id,)).fetchone()
-        if not task:
-            conn.close()
-            raise HTTPException(status_code=404, detail="Tâche introuvable")
-        task_id, title, zone = task["id"], task["title"], task["zone"]
-        icon = task["icon"] or "broom"
-        points = int(task["points"]) + (int(task["child_bonus"]) if user["role"] == "enfant" else 0)
-        minutes = 0
-        if status == "approved":
-            freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
-            interval = freq_row["days_interval"] if freq_row else 7
-            if interval:
-                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (add_frequency_days(date.today(), interval).isoformat(), task["id"]))
-            else:
-                conn.execute("UPDATE tasks SET active = 0 WHERE id = ?", (task["id"],))
-    cur = conn.execute(
-        "INSERT INTO completion_logs(task_id, task_title, zone, member_id, is_initiative, minutes_spent, points, status, reviewed_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (task_id, title, zone, user["id"], 1 if req.is_initiative else 0, minutes, points, status, reviewed_by, now_iso()),
+        conn.execute(
+            "INSERT INTO completion_logs(task_id, task_title, zone, member_id, is_initiative, minutes_spent, points, status, reviewed_by, created_at) VALUES(NULL, ?, 'Initiative', ?, 1, ?, ?, ?, ?, ?)",
+            (title, user["id"], minutes, points, status, reviewed_by, now_iso()),
+        )
+        conn.commit()
+        conn.close()
+        return {"ok": True, "title": title, "zone": "Initiative", "points": points, "status": status, "icon": "sparkle"}
+
+    if not payload.task_id:
+        conn.close()
+        raise HTTPException(status_code=400, detail="task_id manquant")
+    task = conn.execute("SELECT * FROM tasks WHERE id = ?", (payload.task_id,)).fetchone()
+    if not task:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Tâche introuvable")
+    if conn.execute("SELECT 1 FROM completion_logs WHERE task_id = ? AND status = 'pending'", (task["id"],)).fetchone():
+        conn.close()
+        raise HTTPException(status_code=409, detail="Cette tâche est déjà en attente de validation")
+
+    bonus = int(task["child_bonus"] or 0) if user["role"] == "enfant" else 0
+    points = int(task["points"]) + bonus
+    conn.execute(
+        "INSERT INTO completion_logs(task_id, task_title, zone, member_id, is_initiative, minutes_spent, points, status, reviewed_by, created_at) VALUES(?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
+        (task["id"], task["title"], task["zone"], user["id"], payload.minutes_spent, points, status, reviewed_by, now_iso()),
     )
+
+    if status == "approved":
+        freq_map = get_frequency_map(conn)
+        interval = freq_map.get(task["frequency"])
+        next_due = add_frequency_days(date.today(), interval).isoformat()
+        conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_due, task["id"]))
+
     conn.commit()
     conn.close()
-    return {"id": cur.lastrowid, "title": title, "zone": zone, "icon": icon, "points": points, "status": status}
+    return {"ok": True, "title": task["title"], "zone": task["zone"], "points": points, "status": status, "icon": task["icon"] or "broom"}
 
 
 @app.post("/api/logs/{log_id}/review")
-def review_log(log_id: int, action: str = Query(..., pattern="^(approve|reject)$"), user: sqlite3.Row = Depends(require_adult)) -> dict:
+def review_log(log_id: int, action: str = Query(..., pattern="^(approve|reject)$"), adult: dict = Depends(require_adult)) -> dict:
     conn = get_conn()
     log = conn.execute("SELECT * FROM completion_logs WHERE id = ?", (log_id,)).fetchone()
     if not log:
         conn.close()
         raise HTTPException(status_code=404, detail="Action introuvable")
+    if log["status"] != "pending":
+        conn.close()
+        raise HTTPException(status_code=400, detail="Action déjà traitée")
     new_status = "approved" if action == "approve" else "rejected"
-    conn.execute("UPDATE completion_logs SET status = ?, reviewed_by = ? WHERE id = ?", (new_status, user["id"], log_id))
+    conn.execute("UPDATE completion_logs SET status = ?, reviewed_by = ? WHERE id = ?", (new_status, adult["id"], log_id))
     if new_status == "approved" and log["task_id"]:
-        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (log["task_id"],)).fetchone()
+        task = conn.execute("SELECT frequency FROM tasks WHERE id = ?", (log["task_id"],)).fetchone()
         if task:
-            freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
-            interval = freq_row["days_interval"] if freq_row else 7
-            if interval:
-                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (add_frequency_days(date.today(), interval).isoformat(), task["id"]))
-            else:
-                conn.execute("UPDATE tasks SET active = 0 WHERE id = ?", (task["id"],))
+            freq_map = get_frequency_map(conn)
+            next_due = add_frequency_days(date.today(), freq_map.get(task["frequency"])).isoformat()
+            conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_due, log["task_id"]))
     conn.commit()
     conn.close()
     return {"ok": True, "status": new_status}
 
 
 @app.delete("/api/logs/purge")
-def purge_logs(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def purge_logs(admin: dict = Depends(require_admin)) -> dict:
     conn = get_conn()
-    count = conn.execute("SELECT COUNT(*) AS c FROM completion_logs").fetchone()["c"]
+    deleted = conn.execute("SELECT COUNT(*) AS c FROM completion_logs").fetchone()["c"]
     conn.execute("DELETE FROM completion_logs")
-    conn.execute("DELETE FROM reward_claims")
-    conn.execute("DELETE FROM monthly_target_snapshots")
     conn.commit()
     conn.close()
-    return {"ok": True, "deleted": count}
-
-
-@app.get("/api/dashboard")
-def dashboard(period: str = Query(default="week", pattern="^(week|month|year)$"), mine_only: bool = False, user: sqlite3.Row = Depends(get_current_user)) -> dict:
-    since = period_start(period)
-    pkey = format_period_key(period, date.today())
-    conn = get_conn()
-    breakdown = compute_potential_breakdown_for_date(conn, period, date.today())
-    potential = breakdown["potential_points"]
-    rows = conn.execute(
-        "SELECT m.id, m.name, m.role, m.color, COALESCE(m.icon, 'memoji_1') AS icon, COALESCE(SUM(CASE WHEN l.status = 'approved' AND l.created_at >= ? THEN l.points ELSE 0 END), 0) AS score FROM members m LEFT JOIN completion_logs l ON l.member_id = m.id GROUP BY m.id ORDER BY score DESC, lower(m.name) ASC",
-        (since,),
-    ).fetchall()
-    leaderboard = [dict(r) for r in rows]
-    total_family = sum(r["score"] for r in leaderboard)
-    scheduled_rewards, is_explicit_schedule = get_scheduled_rewards(conn, period, pkey)
-    rewards = []
-    for r in scheduled_rewards:
-        target_pts = round(potential * int(r["target_percent"]) / 100)
-        unlocked = total_family >= target_pts
-        if unlocked:
-            conn.execute("INSERT OR IGNORE INTO reward_claims(reward_id, period, period_key, reached_at) VALUES(?, ?, ?, ?)", (r["id"], period, pkey, now_iso()))
-        rewards.append({**r, "target_points": target_pts, "potential_points": potential, "unlocked": unlocked, "progress_percent": min(100, round((total_family / max(1, target_pts)) * 100))})
-    conn.commit()
-    claims = conn.execute("SELECT c.id, c.reward_id, c.period, c.period_key, c.reached_at, c.validated_at, r.label, COALESCE(r.icon, 'trophy') AS icon, r.target_percent, v.name AS validated_by FROM reward_claims c JOIN reward_thresholds r ON r.id = c.reward_id LEFT JOIN members v ON v.id = c.validated_by ORDER BY c.reached_at DESC LIMIT 30").fetchall()
-    pending = conn.execute("SELECT l.*, m.name AS member_name, COALESCE(t.icon, CASE WHEN l.is_initiative = 1 THEN 'sparkle' ELSE 'broom' END) AS icon FROM completion_logs l JOIN members m ON m.id = l.member_id LEFT JOIN tasks t ON t.id = l.task_id WHERE l.status = 'pending' ORDER BY l.created_at DESC").fetchall()
-    logs = conn.execute(
-        f"SELECT l.*, m.name AS member_name, COALESCE(t.icon, CASE WHEN l.is_initiative = 1 THEN 'sparkle' ELSE 'broom' END) AS icon FROM completion_logs l JOIN members m ON m.id = l.member_id LEFT JOIN tasks t ON t.id = l.task_id WHERE l.created_at >= ? {'AND l.member_id = ?' if mine_only else ''} ORDER BY l.created_at DESC LIMIT 100",
-        (since, user["id"]) if mine_only else (since,),
-    ).fetchall()
-    conn.close()
-    return {
-        "period": period, "period_key": pkey, "is_explicit_schedule": is_explicit_schedule, "since": since,
-        "total_family": total_family, "potential_points": potential, "leaderboard": leaderboard,
-        "rewards": rewards, "claims": [dict(c) for c in claims], "pending": [dict(p) for p in pending], "logs": [dict(l) for l in logs],
-    }
-
-
-@app.get("/api/history/monthly")
-def monthly_history(months_back: int = Query(default=6, ge=1, le=24), months_ahead: int = Query(default=24, ge=0, le=36), user: sqlite3.Row = Depends(get_current_user)) -> dict:
-    conn = get_conn()
-    ensure_past_month_snapshots(conn, months_back=months_back)
-    conn.commit()
-    members = [dict(r) for r in conn.execute("SELECT id, name, role, color, COALESCE(icon, 'memoji_1') AS icon FROM members ORDER BY lower(name) ASC, id ASC").fetchall()]
-    today = date.today()
-    current_ym = f"{today.year:04d}-{today.month:02d}"
-    pct_bonus = get_child_bonus_potential_percent(conn)
-    start_y, start_m = shift_ym(today.year, today.month, -months_back)
-    score_rows = conn.execute("SELECT substr(created_at, 1, 7) AS ym, member_id, SUM(points) AS pts FROM completion_logs WHERE status = 'approved' AND created_at >= ? GROUP BY ym, member_id", (f"{start_y:04d}-{start_m:02d}-01",)).fetchall()
-    scores_by_ym: dict[str, dict[int, int]] = {}
-    for r in score_rows:
-        scores_by_ym.setdefault(r["ym"], {})[int(r["member_id"])] = int(r["pts"])
-    snap_rows = conn.execute("SELECT month_key, reward_id, potential_points, target_percent, target_points, label, is_final FROM monthly_target_snapshots ORDER BY month_key ASC, target_percent ASC, reward_id ASC").fetchall()
-    snaps_by_ym: dict[str, list[dict]] = {}
-    for sr in snap_rows:
-        snaps_by_ym.setdefault(sr["month_key"], []).append(dict(sr))
-    series = []
-    for offset in range(-months_back, months_ahead + 1):
-        y, m = shift_ym(today.year, today.month, offset)
-        ym = f"{y:04d}-{m:02d}"
-        end_dt = month_end_date(y, m)
-        potential = compute_potential_breakdown_for_date(conn, "month", end_dt)["potential_points"]
-        kind = "past" if ym < current_ym else ("current" if ym == current_ym else "future")
-        if ym <= current_ym and ym in snaps_by_ym:
-            targets, snapshot_source = snaps_by_ym[ym], "snapshot"
-            snap_pot = max((int(t["potential_points"]) for t in targets), default=potential)
-        else:
-            targets, snapshot_source, snap_pot = compute_month_targets_for_date(conn, end_dt), ("live" if kind == "current" else "projection"), potential
-        by_member = {str(mem["id"]): int(scores_by_ym.get(ym, {}).get(mem["id"], 0)) for mem in members}
-        series.append({"month": ym, "kind": kind, "total": sum(by_member.values()), "by_member": by_member, "potential_points": snap_pot, "projected_total": potential if kind == "future" else None, "targets": targets, "snapshot_source": snapshot_source})
-    conn.close()
-    return {"members": members, "current_month": current_ym, "child_bonus_potential_percent": pct_bonus, "series": series}
-
-
-@app.post("/api/history/monthly/snapshot")
-def create_monthly_snapshot(month_key: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"), is_final: bool = True, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    ym = month_key or date.today().strftime("%Y-%m")
-    conn = get_conn()
-    capture_monthly_snapshot(conn, ym, is_final=is_final, overwrite=True)
-    conn.commit()
-    conn.close()
-    return {"ok": True, "month_key": ym, "is_final": is_final}
-
-
-@app.post("/api/claims/{claim_id}/validate")
-def validate_claim(claim_id: int, user: sqlite3.Row = Depends(require_adult)) -> dict:
-    conn = get_conn()
-    conn.execute("UPDATE reward_claims SET validated_by = ?, validated_at = ? WHERE id = ?", (user["id"], now_iso(), claim_id))
-    conn.commit()
-    conn.close()
-    return {"ok": True}
-
-
-@app.get("/api/preferences")
-def get_preferences(user: sqlite3.Row = Depends(get_current_user)) -> list[dict]:
-    conn = get_conn()
-    freq_map = get_frequency_map(conn)
-    rows = conn.execute(
-        """
-        SELECT t.id, t.title, t.zone, t.frequency, t.points, t.child_bonus, t.start_mmdd, t.end_mmdd, t.next_due,
-               COALESCE(t.icon, 'broom') AS icon, COUNT(l.id) AS done_count, COALESCE(pt.min_count, 3) AS threshold,
-               CASE WHEN EXISTS (SELECT 1 FROM completion_logs cl WHERE cl.task_id = t.id AND cl.status = 'pending') THEN 1 ELSE 0 END AS pending_validation
-        FROM completion_logs l JOIN tasks t ON t.id = l.task_id LEFT JOIN preference_thresholds pt ON pt.frequency = t.frequency
-        WHERE l.member_id = ? AND l.status = 'approved' AND t.active = 1 GROUP BY t.id HAVING done_count >= threshold ORDER BY done_count DESC, lower(t.title) ASC
-        """,
-        (user["id"],),
-    ).fetchall()
-    conn.close()
-    today = date.today()
-    return [dict(r) for r in rows if is_in_validity_period(r["start_mmdd"], r["end_mmdd"], today) and is_in_frequency_period(r["next_due"], r["frequency"], freq_map, today)]
-
-
-@app.get("/api/rewards")
-def list_rewards(user: sqlite3.Row = Depends(require_adult)) -> list[dict]:
-    conn = get_conn()
-    rows = conn.execute("SELECT id, period, target_percent, label, COALESCE(icon, 'trophy') AS icon, COALESCE(is_catalog, 1) AS is_catalog FROM reward_thresholds WHERE COALESCE(is_catalog, 1) = 1 ORDER BY CASE period WHEN 'week' THEN 1 WHEN 'month' THEN 2 ELSE 3 END, lower(label) ASC, id ASC").fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
-
-
-@app.post("/api/rewards")
-def create_reward(req: RewardCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    icon = sanitize_icon(conn, req.icon, "challenge")
-    cur = conn.execute("INSERT INTO reward_thresholds(period, target_percent, label, icon, is_catalog) VALUES(?, ?, ?, ?, 1)", (req.period, req.target_percent, req.label.strip(), icon))
-    conn.commit()
-    conn.close()
-    return {"id": cur.lastrowid, "period": req.period, "target_percent": req.target_percent, "label": req.label.strip(), "icon": icon, "is_catalog": 1}
-
-
-@app.put("/api/rewards/{reward_id}")
-def update_reward(reward_id: int, req: RewardUpdate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    existing = conn.execute("SELECT icon FROM reward_thresholds WHERE id = ?", (reward_id,)).fetchone()
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Challenge introuvable")
-    icon = sanitize_icon(conn, req.icon, "challenge") if req.icon is not None else existing["icon"]
-    conn.execute("UPDATE reward_thresholds SET period = ?, target_percent = ?, label = ?, icon = ? WHERE id = ?", (req.period, req.target_percent, req.label.strip(), icon, reward_id))
-    conn.commit()
-    conn.close()
-    return {"ok": True}
-
-
-@app.delete("/api/rewards/{reward_id}")
-def delete_reward(reward_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
-    conn = get_conn()
-    conn.execute("DELETE FROM reward_thresholds WHERE id = ?", (reward_id,))
-    conn.commit()
-    conn.close()
-    return {"ok": True}
-
-
-@app.get("/api/rewards/schedules")
-def list_reward_schedules(period: str = Query(default="week", pattern="^(week|month|year)$"), years_ahead: int = Query(default=2, ge=1, le=5), user: sqlite3.Row = Depends(require_adult)) -> dict:
-    conn = get_conn()
-    rewards = [dict(r) for r in conn.execute("SELECT id, period, target_percent, label, COALESCE(icon, 'trophy') AS icon, COALESCE(is_catalog, 1) AS is_catalog FROM reward_thresholds WHERE period = ? AND COALESCE(is_catalog, 1) = 1 ORDER BY id ASC", (period,)).fetchall()]
-    rows = conn.execute("SELECT cs.period_key, cs.reward_id, rt.label, rt.target_percent, COALESCE(rt.icon, 'trophy') AS icon, COALESCE(rt.is_catalog, 1) AS is_catalog FROM challenge_schedules cs JOIN reward_thresholds rt ON rt.id = cs.reward_id WHERE cs.period = ? ORDER BY cs.period_key ASC, rt.target_percent ASC, rt.id ASC", (period,)).fetchall()
-    conn.close()
-    explicit_by_key: dict[str, list[dict]] = {}
-    for r in rows:
-        explicit_by_key.setdefault(r["period_key"], []).append(dict(r))
-    today = date.today()
-    slots = build_period_slots(period, years_ahead=years_ahead, ref_date=today)
-    for slot in slots:
-        key = slot["period_key"]
-        explicit_list = explicit_by_key.get(key, [])
-        default_r = pick_default_alternating_reward(rewards, period, key)
-        if explicit_list:
-            slot["is_explicit"] = True
-            slot["explicit_reward_ids"] = [int(x["reward_id"]) for x in explicit_list]
-            slot["assignments"] = explicit_list
-        else:
-            slot["is_explicit"] = False
-            slot["explicit_reward_ids"] = []
-            slot["assignments"] = [{"reward_id": int(default_r["id"]), "label": default_r["label"], "target_percent": int(default_r["target_percent"]), "icon": default_r["icon"], "is_catalog": 1}] if default_r else []
-        slot["default_reward_id"] = int(default_r["id"]) if default_r else None
-        slot["assignment_count"] = len(slot["assignments"])
-    return {"period": period, "years_ahead": years_ahead, "current_key": format_period_key(period, today), "rewards": rewards, "slots": slots}
-
-
-@app.post("/api/rewards/schedules/custom")
-def create_custom_scheduled_reward(req: CustomScheduleRewardCreate, user: sqlite3.Row = Depends(require_adult)) -> dict:
-    period_key = validate_period_key(req.period, req.period_key)
-    conn = get_conn()
-    icon = sanitize_icon(conn, req.icon, "challenge")
-    cur = conn.execute("INSERT INTO reward_thresholds(period, target_percent, label, icon, is_catalog) VALUES(?, ?, ?, ?, 0)", (req.period, req.target_percent, req.label.strip(), icon))
-    reward_id = cur.lastrowid
-    conn.execute("INSERT INTO challenge_schedules(reward_id, period, period_key, created_at) VALUES(?, ?, ?, ?)", (reward_id, req.period, period_key, now_iso()))
-    conn.commit()
-    conn.close()
-    return {"ok": True, "reward_id": reward_id, "period": req.period, "period_key": period_key, "label": req.label.strip(), "target_percent": req.target_percent, "is_catalog": 0}
-
-
-@app.put("/api/rewards/schedules")
-def set_reward_schedule(req: ScheduleSetRequest, user: sqlite3.Row = Depends(require_adult)) -> dict:
-    period_key = validate_period_key(req.period, req.period_key)
-    conn = get_conn()
-    valid_ids: list[int] = []
-    for raw_id in req.reward_ids:
-        if raw_id is None or str(raw_id).strip() == "":
-            continue
-        rid = int(raw_id)
-        if conn.execute("SELECT 1 FROM reward_thresholds WHERE id = ? AND period = ?", (rid, req.period)).fetchone() and rid not in valid_ids:
-            valid_ids.append(rid)
-    conn.execute("DELETE FROM challenge_schedules WHERE period = ? AND period_key = ?", (req.period, period_key))
-    now = now_iso()
-    for rid in valid_ids:
-        conn.execute("INSERT INTO challenge_schedules(reward_id, period, period_key, created_at) VALUES(?, ?, ?, ?)", (rid, req.period, period_key, now))
-    conn.commit()
-    conn.close()
-    return {"ok": True, "period": req.period, "period_key": period_key, "reward_ids": valid_ids}
-
-
-@app.delete("/api/rewards/schedules")
-def clear_reward_schedule(period: str = Query(..., pattern="^(week|month|year)$"), period_key: str = Query(..., min_length=4, max_length=16), user: sqlite3.Row = Depends(require_adult)) -> dict:
-    clean_key = validate_period_key(period, period_key)
-    conn = get_conn()
-    conn.execute("DELETE FROM challenge_schedules WHERE period = ? AND period_key = ?", (period, clean_key))
-    conn.commit()
-    conn.close()
-    return {"ok": True}
+    return {"ok": True, "deleted": int(deleted)}
