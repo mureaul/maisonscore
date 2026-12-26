@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v19.2.0</title>
+  <title>MaisonScore v19.0.1</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -438,11 +438,7 @@
       .task-row.role-child .task-title { font-size: 1.06rem; }
       .task-col-badges .badge { font-size: 0.66rem; padding: 2px 6px; }
       button.task-validate-btn { min-height: 70px; padding: 6px 6px; font-size: 1.08rem; }
-      .list-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
-      .list-item .item-main { flex: 1 1 auto; }
-      #leaderboard .list-item { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; flex-wrap: nowrap; }
-      #leaderboard .list-item .item-main { flex: 1 1 auto; min-width: 0; gap: 8px; flex-wrap: wrap; }
-      #leaderboard .list-item > strong { flex-shrink: 0; white-space: nowrap; }
+      .list-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
       .form-row { flex-direction: column; align-items: stretch; }
       .form-row input:not([type="color"]):not([type="checkbox"]),
       .form-row select, .form-row textarea, .form-row button, .field-label {
@@ -597,27 +593,17 @@
     <section id="tab-admin" class="hidden">
       <div class="subtabs" id="adminSubtabs">
         <button type="button" class="active" data-sub="all">Tout</button>
-        <button type="button" data-sub="members">Membres</button>
         <button type="button" data-sub="tasks">Tâches</button>
-        <button type="button" data-sub="rewards">Challenges</button>
+        <button type="button" data-sub="members">Membres</button>
+        <button type="button" data-sub="bonus">Bonus potentiel</button>
         <button type="button" data-sub="levels">Niveaux</button>
         <button type="button" data-sub="zones">Zones</button>
-        <button type="button" data-sub="bonus">Pondération</button>
+        <button type="button" data-sub="frequencies">Fréquences &amp; seuils</button>
+        <button type="button" data-sub="rewards">Challenges</button>
         <button type="button" data-sub="library">Bibliothèques</button>
-        <button type="button" data-sub="backups">Sauvegardes</button>
-        <button type="button" data-sub="maintenance">Maintenance</button>
+        <button type="button" data-sub="maintenance">Maintenance &amp; sauvegardes</button>
       </div>
 
-      <!-- 1. Membres -->
-      <div class="card compact-card" data-admin-group="members">
-        <h2>
-          <span class="card-title-left">Membres, Memoji, couleurs &amp; mots de passe <span class="badge" id="membersCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un membre" onclick="openMetaModal('member', 'create')">+</button></span>
-        </h2>
-        <div id="membersList" class="value-list"></div>
-      </div>
-
-      <!-- 2. Tâches -->
       <div class="card compact-card" data-admin-group="tasks">
         <h2>
           <span class="card-title-left">Toutes les tâches (édition modale) <span class="badge" id="adminTasksCountBadge">0</span></span>
@@ -639,7 +625,54 @@
         <div id="adminTasksList" class="value-list"></div>
       </div>
 
-      <!-- 3. Challenges -->
+      <div class="card compact-card" data-admin-group="members">
+        <h2>
+          <span class="card-title-left">Membres, Memoji, couleurs &amp; mots de passe <span class="badge" id="membersCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un membre" onclick="openMetaModal('member', 'create')">+</button></span>
+        </h2>
+        <div id="membersList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="bonus">
+        <h2>
+          <span class="card-title-left">Pondération bonus enfant dans le potentiel <span class="badge bonus-kid" id="bonusPercentBadge">100%</span></span>
+        </h2>
+        <div class="bonus-setting-row">
+          <p class="item-meta" style="flex:1 1 280px;margin-top:0;">
+            Potentiel = somme des scores de base (sans bonus enfant) + <strong>X %</strong> de la somme des bonus enfant sur la période.
+          </p>
+          <div class="bonus-controls">
+            <input id="bonusPercentRange" type="range" min="0" max="100" step="5" value="100" oninput="syncBonusPercent('range')" />
+            <input id="bonusPercentInput" type="number" min="0" max="100" step="1" value="100" oninput="syncBonusPercent('input')" />
+            <button type="button" class="primary" onclick="saveBonusPotentialPercent()">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="levels">
+        <h2>
+          <span class="card-title-left">Niveaux (triés par index croissant) <span class="badge" id="levelsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un niveau" onclick="openMetaModal('level', 'create')">+</button></span>
+        </h2>
+        <div id="levelsList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="zones">
+        <h2>
+          <span class="card-title-left">Zones &amp; affectation aux niveaux <span class="badge" id="zonesCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une zone" onclick="openMetaModal('zone', 'create')">+</button></span>
+        </h2>
+        <div id="zonesList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="frequencies">
+        <h2>
+          <span class="card-title-left">Fréquences &amp; seuils de favoris (triées par nb de jours) <span class="badge" id="freqsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une fréquence" onclick="openMetaModal('frequency', 'create')">+</button></span>
+        </h2>
+        <div id="frequenciesList" class="value-list"></div>
+      </div>
+
       <div class="card compact-card" data-admin-group="rewards">
         <h2>
           <span class="card-title-left">Catalogue des challenges (% du potentiel planifié) <span class="badge" id="rewardsCountBadge">0</span></span>
@@ -673,51 +706,6 @@
         </div>
       </div>
 
-      <!-- 4. Niveaux -->
-      <div class="card compact-card" data-admin-group="levels">
-        <h2>
-          <span class="card-title-left">Niveaux (triés par index croissant) <span class="badge" id="levelsCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un niveau" onclick="openMetaModal('level', 'create')">+</button></span>
-        </h2>
-        <div id="levelsList" class="value-list"></div>
-      </div>
-
-      <!-- 5. Zones -->
-      <div class="card compact-card" data-admin-group="zones">
-        <h2>
-          <span class="card-title-left">Zones &amp; affectation aux niveaux <span class="badge" id="zonesCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une zone" onclick="openMetaModal('zone', 'create')">+</button></span>
-        </h2>
-        <div id="zonesList" class="value-list"></div>
-      </div>
-
-      <!-- Fréquences & seuils (conservé et rattaché au flux) -->
-      <div class="card compact-card" data-admin-group="frequencies">
-        <h2>
-          <span class="card-title-left">Fréquences &amp; seuils de favoris (triées par nb de jours) <span class="badge" id="freqsCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une fréquence" onclick="openMetaModal('frequency', 'create')">+</button></span>
-        </h2>
-        <div id="frequenciesList" class="value-list"></div>
-      </div>
-
-      <!-- 6. Pondération -->
-      <div class="card compact-card" data-admin-group="bonus">
-        <h2>
-          <span class="card-title-left">Pondération bonus enfant dans le potentiel <span class="badge bonus-kid" id="bonusPercentBadge">100%</span></span>
-        </h2>
-        <div class="bonus-setting-row">
-          <p class="item-meta" style="flex:1 1 280px;margin-top:0;">
-            Potentiel = somme des scores de base (sans bonus enfant) + <strong>X %</strong> de la somme des bonus enfant sur la période.
-          </p>
-          <div class="bonus-controls">
-            <input id="bonusPercentRange" type="range" min="0" max="100" step="5" value="100" oninput="syncBonusPercent('range')" />
-            <input id="bonusPercentInput" type="number" min="0" max="100" step="1" value="100" oninput="syncBonusPercent('input')" />
-            <button type="button" class="primary" onclick="saveBonusPotentialPercent()">Enregistrer</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 7. Bibliothèques -->
       <div class="card compact-card" data-admin-group="library">
         <h2>
           <span class="card-title-left">Bibliothèque d'icônes — Tâches ménagères &amp; entretien <span class="badge" id="choreLibCount">0</span></span>
@@ -742,8 +730,8 @@
         <div id="avatarLibraryGrid" class="library-grid"></div>
       </div>
 
-      <!-- 8. Sauvegardes -->
-      <div class="card compact-card admin-only-card" style="border-color:var(--blue);" data-admin-group="backups">
+      <!-- Sauvegarde & purge base de données (Admin uniquement) -->
+      <div class="card compact-card admin-only-card" style="border-color:var(--blue);" data-admin-group="maintenance">
         <h2 style="color:var(--blue);">
           <span class="card-title-left">Sauvegarde &amp; purge base de données <span class="badge">SQLite</span></span>
         </h2>
@@ -782,9 +770,10 @@
         <div id="dbBackupList" class="value-list" style="margin-top:10px;"></div>
       </div>
 
-      <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
+      <!-- Sauvegarde code source vers GitHub (Admin uniquement) -->
+      <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="maintenance">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.2.0</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.0.1</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -828,7 +817,6 @@
         </div>
       </div>
 
-      <!-- 9. Maintenance -->
       <div class="card compact-card admin-only-card" style="border-color:var(--danger);" data-admin-group="maintenance">
         <h2 style="color:var(--danger);">Maintenance de l'historique</h2>
         <p class="item-meta" style="margin-bottom:10px;">Supprime définitivement toutes les entrées d'historique et remet les compteurs de score à zéro.</p>
@@ -1812,22 +1800,12 @@
     const search = (document.getElementById('adminTaskSearch')?.value || '').trim().toLowerCase();
     const zoneFilter = document.getElementById('adminTaskZoneFilter')?.value || '';
     const statusFilter = document.getElementById('adminTaskStatusFilter')?.value || 'all';
-    const freqOrderMap = new Map(frequencies.map(f => [f.name, f.days_interval == null ? Infinity : Number(f.days_interval)]));
     const filtered = adminTasks.filter(t => {
       if (zoneFilter && t.zone !== zoneFilter) return false;
       if (statusFilter === 'active' && !t.active) return false;
       if (statusFilter === 'inactive' && t.active) return false;
       if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
       return true;
-    }).sort((a, b) => {
-      const zCmp = String(a.zone || '').localeCompare(String(b.zone || ''), 'fr', { sensitivity: 'base' });
-      if (zCmp !== 0) return zCmp;
-      const fa = freqOrderMap.has(a.frequency) ? freqOrderMap.get(a.frequency) : 999999;
-      const fb = freqOrderMap.has(b.frequency) ? freqOrderMap.get(b.frequency) : 999999;
-      if (fa !== fb) return fa - fb;
-      const fnCmp = String(a.frequency || '').localeCompare(String(b.frequency || ''), 'fr', { sensitivity: 'base' });
-      if (fnCmp !== 0) return fnCmp;
-      return String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' });
     });
     document.getElementById('adminTasksCountBadge').textContent = `${filtered.length}/${adminTasks.length}`;
     const el = document.getElementById('adminTasksList');
