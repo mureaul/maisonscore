@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v19.0.1</title>
+  <title>MaisonScore v19.1.0</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -329,6 +329,8 @@
     .due-today-text { color: #fcd34d; font-weight: 700; }
 
     .list-item { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+    #leaderboard .list-item { flex-wrap: nowrap; padding: 8px 0; gap: 8px; }
+    #leaderboard .item-main { flex: 1 1 auto; gap: 8px; --icon-size: 26px; }
     .list-item:last-child { border-bottom: none; }
     .item-main { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; }
     .item-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -439,6 +441,11 @@
       .task-col-badges .badge { font-size: 0.66rem; padding: 2px 6px; }
       button.task-validate-btn { min-height: 70px; padding: 6px 6px; font-size: 1.08rem; }
       .list-item { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; }
+      #leaderboard .list-item { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 8px; padding: 7px 0; }
+      #leaderboard .item-main { flex: 1 1 auto; min-width: 0; gap: 7px; --icon-size: 24px; }
+      #leaderboard .item-main > span:not(.entity-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+      #leaderboard .badge { padding: 1px 6px; font-size: 0.66rem; flex-shrink: 0; }
+      #leaderboard > .list-item > strong { white-space: nowrap; flex-shrink: 0; font-size: 0.9rem; }
       .form-row { flex-direction: column; align-items: stretch; }
       .form-row input:not([type="color"]):not([type="checkbox"]),
       .form-row select, .form-row textarea, .form-row button, .field-label {
@@ -773,7 +780,7 @@
       <!-- Sauvegarde code source vers GitHub (Admin uniquement) -->
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="maintenance">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.0.1</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.1.0</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1800,13 +1807,25 @@
     const search = (document.getElementById('adminTaskSearch')?.value || '').trim().toLowerCase();
     const zoneFilter = document.getElementById('adminTaskZoneFilter')?.value || '';
     const statusFilter = document.getElementById('adminTaskStatusFilter')?.value || 'all';
-    const filtered = adminTasks.filter(t => {
-      if (zoneFilter && t.zone !== zoneFilter) return false;
-      if (statusFilter === 'active' && !t.active) return false;
-      if (statusFilter === 'inactive' && t.active) return false;
-      if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
-      return true;
-    });
+    const freqOrderMap = new Map(frequencies.map(f => [f.name, f.days_interval == null ? 999999 : Number(f.days_interval)]));
+    const filtered = adminTasks
+      .filter(t => {
+        if (zoneFilter && t.zone !== zoneFilter) return false;
+        if (statusFilter === 'active' && !t.active) return false;
+        if (statusFilter === 'inactive' && t.active) return false;
+        if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const zCmp = String(a.zone || '').localeCompare(String(b.zone || ''), 'fr', { sensitivity: 'base' });
+        if (zCmp !== 0) return zCmp;
+        const da = freqOrderMap.has(a.frequency) ? freqOrderMap.get(a.frequency) : 999998;
+        const db = freqOrderMap.has(b.frequency) ? freqOrderMap.get(b.frequency) : 999998;
+        if (da !== db) return da - db;
+        const fCmp = String(a.frequency || '').localeCompare(String(b.frequency || ''), 'fr', { sensitivity: 'base' });
+        if (fCmp !== 0) return fCmp;
+        return String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' });
+      });
     document.getElementById('adminTasksCountBadge').textContent = `${filtered.length}/${adminTasks.length}`;
     const el = document.getElementById('adminTasksList');
     if (!filtered.length) {
