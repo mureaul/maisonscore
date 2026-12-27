@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.4"
+APP_VERSION = "20.1.5"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1158,14 +1158,27 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
             due_date = date.fromisoformat(str(next_due)[:10])
         except ValueError:
             return []
-        if due_date < period_start_date or due_date > period_end_date:
-            return []
+        if interval is None or interval <= 0:
+            return [due_date.isoformat()] if (
+                period_start_date <= due_date <= period_end_date
+                and is_in_validity_period(start_mmdd, end_mmdd, due_date)
+            ) else []
+        if due_date < period_start_date:
+            intervals_to_skip = (period_start_date - due_date).days // interval
+            due_date += timedelta(days=interval * intervals_to_skip)
+            if due_date < period_start_date:
+                due_date += timedelta(days=interval)
+        elif due_date > period_end_date:
+            intervals_to_skip = (due_date - period_end_date).days // interval
+            due_date -= timedelta(days=interval * intervals_to_skip)
+            if due_date > period_end_date:
+                due_date -= timedelta(days=interval)
+        while due_date - timedelta(days=interval) >= period_start_date:
+            due_date -= timedelta(days=interval)
         due_dates = []
         while due_date <= period_end_date:
             if is_in_validity_period(start_mmdd, end_mmdd, due_date):
                 due_dates.append(due_date.isoformat())
-            if interval is None or interval <= 0:
-                break
             due_date += timedelta(days=interval)
         return due_dates
 
@@ -1174,8 +1187,37 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     ).fetchall()
     freq_map = {r["name"]: r["days_interval"] for r in freq_rows}
     bonus_percent = get_child_bonus_potential_percent(conn)
+    period_end_exclusive = (period_end_date + timedelta(days=1)).isoformat()
+    completion_rows = conn.execute(
+        """
+        SELECT task_id, substr(created_at, 1, 10) AS completion_date
+        FROM completion_logs
+        WHERE status = 'approved' AND task_id IS NOT NULL
+          AND created_at >= ? AND created_at < ?
+        """,
+        (period_start_date.isoformat(), period_end_exclusive),
+    ).fetchall()
+    actual_dates_by_task: dict[int, set[date]] = {}
+    for completion in completion_rows:
+        try:
+            completion_date = date.fromisoformat(completion["completion_date"])
+        except ValueError:
+            continue
+        actual_dates_by_task.setdefault(int(completion["task_id"]), set()).add(completion_date)
+
     rows = conn.execute(
-        "SELECT id, title, zone, frequency, points, child_bonus, COALESCE(icon, 'broom') AS icon, start_mmdd, end_mmdd, next_due FROM tasks WHERE active = 1 ORDER BY lower(title) ASC"
+        """
+        SELECT t.id, t.title, t.zone, t.frequency, t.points, t.child_bonus,
+               COALESCE(t.icon, 'broom') AS icon, t.start_mmdd, t.end_mmdd, t.next_due
+        FROM tasks t
+        WHERE t.active = 1 OR EXISTS (
+            SELECT 1 FROM completion_logs cl
+            WHERE cl.task_id = t.id AND cl.status = 'approved'
+              AND cl.created_at >= ? AND cl.created_at < ?
+        )
+        ORDER BY lower(t.title) ASC
+        """,
+        (period_start_date.isoformat(), period_end_exclusive),
     ).fetchall()
     base_total = 0
     bonus_total = 0
@@ -1183,7 +1225,19 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     for r in rows:
         freq_name = r["frequency"] or "Ponctuel"
         interval = freq_map.get(freq_name)
-        due_dates = projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"])
+        projected_dates = set(projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"]))
+        actual_dates = sorted(
+            due_date for due_date in actual_dates_by_task.get(int(r["id"]), set())
+            if is_in_validity_period(r["start_mmdd"], r["end_mmdd"], due_date)
+        )
+        for actual_date in actual_dates:
+            if projected_dates:
+                nearest_projected = min(
+                    projected_dates,
+                    key=lambda due_date: abs((date.fromisoformat(due_date) - actual_date).days),
+                )
+                projected_dates.remove(nearest_projected)
+        due_dates = sorted(projected_dates | {actual_date.isoformat() for actual_date in actual_dates})
         occurrences = len(due_dates)
         pts = int(r["points"] or 0)
         cbonus = int(r["child_bonus"] or 0)
