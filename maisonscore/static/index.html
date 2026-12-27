@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.16</title>
+  <title>MaisonScore v20.1.17</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -466,6 +466,7 @@
     .structural-timeline-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
     .structural-timeline-dot.unchanged { background: var(--accent); }
     .structural-timeline-dot.moved { background: var(--amber); }
+    .structural-weekly-score-key { width: 18px; height: 0; border-top: 2px solid #60a5fa; display: inline-block; }
     .structural-timeline-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 8px; }
     .structural-timeline-wrap svg { display: block; min-width: 760px; max-width: 100%; height: auto; }
     .structural-timeline-wrap .structural-point { cursor: pointer; transition: opacity 0.15s, r 0.15s; }
@@ -869,7 +870,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.16</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.17</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -955,6 +956,7 @@
         <div class="structural-timeline-legend">
           <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
+          <span><i class="structural-weekly-score-key"></i>Points de base projetés par semaine (hors bonus)</span>
           <span>Frise projetée sur 365 jours • lignes pointillées = semaines • survolez un point pour ses détails, cliquez pour isoler la tâche.</span>
         </div>
         <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
@@ -2081,9 +2083,9 @@
     });
     const groups = [...groupsByFrequency.entries()]
       .sort((a, b) => (a[1].interval - b[1].interval) || a[0].localeCompare(b[0], 'fr'));
-    const width = 1180, left = 165, right = 22, top = 36, laneHeight = 58, bottom = 38;
+    const width = 1180, left = 165, right = 22, top = 36, scorePlotHeight = 82, laneTop = top + 122, laneHeight = 58, bottom = 38;
     const plotWidth = width - left - right;
-    const height = top + groups.length * laneHeight + bottom;
+    const height = laneTop + groups.length * laneHeight + bottom;
     const xForDay = day => left + (Math.max(0, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
     const axisEnd = new Date(`${endDate}T12:00:00`);
     const monthTicks = [];
@@ -2102,8 +2104,45 @@
       weekTicks.push(`<line x1="${x}" y1="${top - 4}" x2="${x}" y2="${height - bottom + 2}" stroke="#64748b" stroke-opacity="0.35" stroke-dasharray="2 4"/>`);
     }
 
+    const weeklyTotals = new Map();
+    occurrences.forEach(item => {
+      const occurrenceDay = dayNumber(item.date);
+      const weekday = new Date(`${item.date}T12:00:00`).getDay();
+      const weekStart = occurrenceDay - ((weekday + 6) % 7);
+      weeklyTotals.set(weekStart, (weeklyTotals.get(weekStart) || 0) + Number(item.points || 0));
+    });
+    const firstWeekStart = startDay - ((startWeekday + 6) % 7);
+    const endWeekday = new Date(`${endDate}T12:00:00`).getDay();
+    const lastWeekStart = endDay - ((endWeekday + 6) % 7);
+    const weeklySeries = [];
+    for (let weekStart = firstWeekStart; weekStart <= lastWeekStart; weekStart += 7) {
+      weeklySeries.push({
+        weekStart,
+        points: weeklyTotals.get(weekStart) || 0,
+      });
+    }
+    const maxWeeklyPoints = Math.max(1, ...weeklySeries.map(week => week.points));
+    const scoreTop = top + 8;
+    const scoreBottom = scoreTop + scorePlotHeight;
+    const yForWeeklyPoints = points => scoreBottom - (points / maxWeeklyPoints) * scorePlotHeight;
+    const scoreGrid = [...new Set([0, Math.round(maxWeeklyPoints / 2), maxWeeklyPoints])].map(points => {
+      const y = yForWeeklyPoints(points);
+      return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#334155" stroke-dasharray="3 4"/><text x="${left - 8}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${points}</text>`;
+    }).join('');
+    const scoreLinePoints = weeklySeries.map(week =>
+      `${xForDay(week.weekStart + 3.5)},${yForWeeklyPoints(week.points)}`
+    ).join(' ');
+    const scoreMarkers = weeklySeries.map(week => {
+      const x = xForDay(week.weekStart + 3.5), y = yForWeeklyPoints(week.points);
+      const weekStartIso = new Date(week.weekStart * 86400000).toISOString().slice(0, 10);
+      const weekEndIso = new Date((week.weekStart + 6) * 86400000).toISOString().slice(0, 10);
+      const description = `Semaine du ${weekStartIso} au ${weekEndIso} : ${week.points} pts de base projetés, hors bonus`;
+      return `<circle cx="${x}" cy="${y}" r="2.8" fill="#60a5fa"><title>${escapeHtml(description)}</title></circle>`;
+    }).join('');
+    const weeklyScoreCurve = `<polyline points="${scoreLinePoints}" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><title>Total des scores de base projetés par semaine, hors bonus</title></polyline>${scoreMarkers}`;
+
     const lanes = groups.map(([frequency, group], groupIndex) => {
-      const centerY = top + groupIndex * laneHeight + laneHeight / 2;
+      const centerY = laneTop + groupIndex * laneHeight + laneHeight / 2;
       const sorted = [...group.items].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'fr'));
       const sameDateCounts = new Map();
       const dots = sorted.map(item => {
@@ -2116,7 +2155,7 @@
         const description = `${item.title} — ${item.zone} — ${frequency} — ${item.date} — ${item.points} pts${item.moved ? ' — tâche rééquilibrée' : ''}`;
         return `<circle class="structural-point" data-structural-task-id="${item.task_id}" cx="${x}" cy="${y}" r="5" fill="${color}" stroke="#0f172a" stroke-width="1.5" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></circle>`;
       }).join('');
-      const y = top + groupIndex * laneHeight;
+      const y = laneTop + groupIndex * laneHeight;
       return `<line x1="${left}" y1="${y + laneHeight}" x2="${width - right}" y2="${y + laneHeight}" stroke="#334155"/><text x="${left - 12}" y="${centerY + 4}" text-anchor="end" fill="#cbd5e1" font-size="12">${escapeHtml(frequency)} (${sorted.length})</text>${dots}`;
     }).join('');
     const startX = xForDay(startDay);
@@ -2126,6 +2165,9 @@
         <line x1="${left}" y1="${top - 4}" x2="${width - right}" y2="${top - 4}" stroke="#64748b"/>
         ${weekTicks.join('')}
         ${monthTicks.join('')}
+        ${scoreGrid}
+        <text x="${left}" y="${scoreTop - 3}" fill="#93c5fd" font-size="10">Score hebdomadaire (pts de base)</text>
+        ${weeklyScoreCurve}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
         ${lanes}
