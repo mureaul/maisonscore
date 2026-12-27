@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.2"
+APP_VERSION = "20.1.3"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1138,13 +1138,41 @@ def is_in_frequency_period(next_due_str: str, frequency: str, freq_map: dict[str
 
 def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, ref_date: date) -> dict:
     days = 7 if period == "week" else (calendar.monthrange(ref_date.year, ref_date.month)[1] if period == "month" else 365)
+    if period == "week":
+        period_start_date = ref_date - timedelta(days=ref_date.weekday())
+        period_end_date = period_start_date + timedelta(days=6)
+    elif period == "month":
+        period_start_date = ref_date.replace(day=1)
+        period_end_date = period_start_date.replace(day=calendar.monthrange(ref_date.year, ref_date.month)[1])
+    else:
+        period_start_date = ref_date.replace(month=1, day=1)
+        period_end_date = ref_date.replace(month=12, day=31)
+
+    def projected_due_dates(next_due: str, interval: Optional[int]) -> list[str]:
+        try:
+            due_date = date.fromisoformat(str(next_due)[:10])
+        except ValueError:
+            return []
+        if interval is not None and interval > 0 and due_date < period_start_date:
+            days_until_period = (period_start_date - due_date).days
+            intervals_to_skip = (days_until_period + interval - 1) // interval
+            due_date += timedelta(days=interval * intervals_to_skip)
+        due_dates = []
+        while due_date <= period_end_date:
+            if due_date >= period_start_date:
+                due_dates.append(due_date.isoformat())
+            if interval is None or interval <= 0:
+                break
+            due_date += timedelta(days=interval)
+        return due_dates
+
     freq_rows = conn.execute(
         "SELECT name, days_interval FROM frequencies ORDER BY CASE WHEN days_interval IS NULL THEN 999999 ELSE days_interval END ASC, lower(name) ASC"
     ).fetchall()
     freq_map = {r["name"]: r["days_interval"] for r in freq_rows}
     bonus_percent = get_child_bonus_potential_percent(conn)
     rows = conn.execute(
-        "SELECT id, title, zone, frequency, points, child_bonus, COALESCE(icon, 'broom') AS icon, start_mmdd, end_mmdd FROM tasks WHERE active = 1 ORDER BY lower(title) ASC"
+        "SELECT id, title, zone, frequency, points, child_bonus, COALESCE(icon, 'broom') AS icon, start_mmdd, end_mmdd, next_due FROM tasks WHERE active = 1 ORDER BY lower(title) ASC"
     ).fetchall()
     base_total = 0
     bonus_total = 0
@@ -1183,6 +1211,7 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
             "points": pts,
             "child_bonus": cbonus,
             "occurrences": occurrences,
+            "due_dates": projected_due_dates(r["next_due"], interval),
             "subtotal": task_subtotal,
         })
     weighted_bonus = round(bonus_total * (bonus_percent / 100.0))
@@ -1195,6 +1224,8 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     return {
         "period": period,
         "period_days": days,
+        "period_start": period_start_date.isoformat(),
+        "period_end": period_end_date.isoformat(),
         "potential_points": potential_points,
         "raw_total": raw_total,
         "min_floor_applied": raw_total < 100,
