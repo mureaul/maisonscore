@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.23"
+APP_VERSION = "20.1.24"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1715,12 +1715,12 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     for row in rows:
         task_id = int(row["id"])
         interval = int(frequency_map.get(row["frequency"]) or 0)
-        if interval < 28:
-            continue
         is_constrained = bool(row["is_constrained"])
         due = override_dues.get(task_id, parsed_due(row["next_due"]))
-        while due < today:
+        while interval > 0 and due < today:
             due += timedelta(days=interval)
+        if interval <= 0:
+            due = max(today, due)
         old_due = parsed_due(row["next_due"])
         occurrence_index = 0
         while due <= timeline_end:
@@ -1741,6 +1741,8 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
                     "moved": task_id in override_dues and override_dues[task_id] != old_due,
                     "is_constrained": is_constrained,
                 })
+            if interval <= 0:
+                break
             due += timedelta(days=interval)
             occurrence_index += 1
 
@@ -1757,6 +1759,13 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         },
         "changes": changes,
         "schedule": schedule,
+        "frequency_rows": [
+            {"frequency": frequency, "days_interval": interval}
+            for frequency, interval in sorted(
+                frequency_map.items(),
+                key=lambda item: (item[1] or 0, item[0].lower()),
+            )
+        ],
         "timeline": timeline,
     }
 

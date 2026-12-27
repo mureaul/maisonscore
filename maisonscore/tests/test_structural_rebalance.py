@@ -180,7 +180,7 @@ class StructuralRebalanceTests(unittest.TestCase):
             );
             INSERT INTO frequencies VALUES
                 ('Mensuel', 30), ('Hebdo', 7), ('Trimestriel', 90),
-                ('Semestriel', 182), ('Annuel', 365);
+                ('Semestriel', 182), ('Annuel', 365), ('Ponctuel', NULL);
         """)
         today = date.today()
         rows = [
@@ -208,8 +208,18 @@ class StructuralRebalanceTests(unittest.TestCase):
             {item["task_id"] for item in plan["schedule"]},
             {1, 4, 5},
         )
-        self.assertEqual({event["task_id"] for event in plan["timeline"]}, {1, 2, 4, 5, 6})
+        self.assertIn(
+            "Ponctuel",
+            {item["frequency"] for item in plan["frequency_rows"]},
+        )
+        self.assertEqual(
+            {event["task_id"] for event in plan["timeline"]},
+            {1, 2, 3, 4, 5, 6},
+        )
         self.assertEqual({event["task_id"] for event in fixed_events}, {2, 6})
+        weekly_events = [event for event in plan["timeline"] if event["task_id"] == 3]
+        self.assertTrue(weekly_events)
+        self.assertNotIn(3, {item["task_id"] for item in plan["schedule"]})
 
 
 if __name__ == "__main__":

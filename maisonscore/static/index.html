@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.17</title>
+  <title>MaisonScore v20.1.24</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -882,7 +882,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.17</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.24</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -2083,7 +2083,7 @@
     const select = document.getElementById('structuralFrequencyFilter');
     const previousValue = select.value;
     const frequencies = new Map();
-    [...(plan.schedule || []), ...(plan.timeline || [])].forEach(item => {
+    [...(plan.frequency_rows || []), ...(plan.schedule || []), ...(plan.timeline || [])].forEach(item => {
       if (!frequencies.has(item.frequency)) frequencies.set(item.frequency, item.days_interval || 0);
     });
     const ordered = [...frequencies.entries()].sort((a, b) => (a[1] - b[1]) || a[0].localeCompare(b[0], 'fr'));
@@ -2133,7 +2133,10 @@
     const occurrences = (plan.timeline || []).filter(item =>
       item.date && (!selectedFrequency || item.frequency === selectedFrequency)
     );
-    if (!occurrences.length) {
+    const frequencyRows = (plan.frequency_rows || []).filter(item =>
+      !selectedFrequency || item.frequency === selectedFrequency
+    );
+    if (!occurrences.length && !frequencyRows.length) {
       wrap.innerHTML = '<p class="item-meta">Aucune échéance structurelle à représenter.</p>';
       wrap.classList.remove('has-selection');
       return;
@@ -2143,10 +2146,17 @@
     const startDay = range.windowStart, endDay = Math.max(startDay + 1, range.windowEnd);
     const visibleOccurrences = occurrences.filter(item => item.date >= startDate && item.date <= endDate);
     const groupsByFrequency = new Map();
-    visibleOccurrences.forEach(item => {
+    frequencyRows.forEach(item => {
       if (!groupsByFrequency.has(item.frequency)) {
         groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
       }
+    });
+    occurrences.forEach(item => {
+      if (!groupsByFrequency.has(item.frequency)) {
+        groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
+      }
+    });
+    visibleOccurrences.forEach(item => {
       groupsByFrequency.get(item.frequency).items.push(item);
     });
     const groups = [...groupsByFrequency.entries()]
@@ -2265,7 +2275,7 @@
           return `<rect class="structural-bar" data-structural-task-id="${item.task_id}" x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="1.5" fill="${color}" stroke="#0f172a" stroke-width="0.8" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></rect>`;
         }).join('');
       }).join('');
-      const label = `${panel.frequency} — ${panel.items.length} échéance(s), pic journalier ${panel.maxDailyPoints} pts`;
+      const label = `${panel.frequency} — ${panel.items.length} échéance(s) dans la fenêtre, pic journalier ${panel.maxDailyPoints} pts`;
       panelY += panel.panelHeight + frequencyGap;
       return `<text x="${left}" y="${labelY}" fill="#cbd5e1" font-size="11">${escapeHtml(label)}</text><line x1="${left}" y1="${baselineY}" x2="${width - right}" y2="${baselineY}" stroke="#94a3b8"/>${bars}<line x1="${left}" y1="${baselineY + frequencyBottom}" x2="${width - right}" y2="${baselineY + frequencyBottom}" stroke="#334155"/>`;
     }).join('');
@@ -2281,7 +2291,6 @@
     }).join('');
     const weeklyScoreCurve = `<polyline points="${scoreLinePoints}" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><title>Total des scores de base projetés par semaine, hors bonus</title></polyline>${scoreMarkers}`;
 
-    const emptyWindow = visibleOccurrences.length ? '' : `<text x="${left}" y="${frequencyTop + 22}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
     const startX = xForDay(startDay);
     const endX = xForDay(endDay);
     wrap.innerHTML = `
@@ -2296,7 +2305,6 @@
         ${frequencyCharts}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
-        ${emptyWindow}
       </svg>
     `;
     wrap.querySelectorAll('.structural-bar[data-structural-task-id]').forEach(bar => {
