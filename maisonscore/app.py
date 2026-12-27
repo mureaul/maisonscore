@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.1"
+APP_VERSION = "20.1.2"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1138,25 +1138,71 @@ def is_in_frequency_period(next_due_str: str, frequency: str, freq_map: dict[str
 
 def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, ref_date: date) -> dict:
     days = 7 if period == "week" else (calendar.monthrange(ref_date.year, ref_date.month)[1] if period == "month" else 365)
-    freq_map = get_frequency_map(conn)
+    freq_rows = conn.execute(
+        "SELECT name, days_interval FROM frequencies ORDER BY CASE WHEN days_interval IS NULL THEN 999999 ELSE days_interval END ASC, lower(name) ASC"
+    ).fetchall()
+    freq_map = {r["name"]: r["days_interval"] for r in freq_rows}
     bonus_percent = get_child_bonus_potential_percent(conn)
-    rows = conn.execute("SELECT points, child_bonus, frequency, start_mmdd, end_mmdd FROM tasks WHERE active = 1").fetchall()
+    rows = conn.execute(
+        "SELECT id, title, zone, frequency, points, child_bonus, COALESCE(icon, 'broom') AS icon, start_mmdd, end_mmdd FROM tasks WHERE active = 1 ORDER BY lower(title) ASC"
+    ).fetchall()
     base_total = 0
     bonus_total = 0
+    groups_map: dict[str, dict] = {}
     for r in rows:
         if not is_in_validity_period(r["start_mmdd"], r["end_mmdd"], ref_date):
             continue
-        interval = freq_map.get(r["frequency"])
+        freq_name = r["frequency"] or "Ponctuel"
+        interval = freq_map.get(freq_name)
         occurrences = max(1, round(days / interval)) if (interval and interval > 0) else 1
-        base_total += int(r["points"]) * occurrences
-        bonus_total += int(r["child_bonus"] or 0) * occurrences
+        pts = int(r["points"] or 0)
+        cbonus = int(r["child_bonus"] or 0)
+        task_base = pts * occurrences
+        task_bonus = cbonus * occurrences
+        task_weighted_bonus = task_bonus * (bonus_percent / 100.0)
+        task_subtotal = round(task_base + task_weighted_bonus)
+        base_total += task_base
+        bonus_total += task_bonus
+        grp = groups_map.setdefault(freq_name, {
+            "frequency": freq_name,
+            "days_interval": interval,
+            "occurrences": occurrences,
+            "base_total": 0,
+            "bonus_total": 0,
+            "total": 0,
+            "tasks": [],
+        })
+        grp["base_total"] += task_base
+        grp["bonus_total"] += task_bonus
+        grp["total"] += task_subtotal
+        grp["tasks"].append({
+            "id": int(r["id"]),
+            "title": r["title"],
+            "zone": r["zone"],
+            "icon": r["icon"] or "broom",
+            "points": pts,
+            "child_bonus": cbonus,
+            "occurrences": occurrences,
+            "subtotal": task_subtotal,
+        })
     weighted_bonus = round(bonus_total * (bonus_percent / 100.0))
+    raw_total = base_total + weighted_bonus
+    potential_points = max(raw_total, 100)
+    by_frequency = sorted(
+        groups_map.values(),
+        key=lambda g: (999999 if g["days_interval"] is None else int(g["days_interval"]), g["frequency"].lower()),
+    )
     return {
-        "potential_points": max(base_total + weighted_bonus, 100),
+        "period": period,
+        "period_days": days,
+        "potential_points": potential_points,
+        "raw_total": raw_total,
+        "min_floor_applied": raw_total < 100,
         "base_points": base_total,
         "bonus_points": bonus_total,
         "weighted_bonus_points": weighted_bonus,
         "child_bonus_potential_percent": bonus_percent,
+        "by_frequency": by_frequency,
     }
 
 
@@ -2211,7 +2257,7 @@ def dashboard(period: str = Query(default="week", pattern="^(week|month|year)$")
     conn.close()
     return {
         "period": period, "period_key": pkey, "is_explicit_schedule": is_explicit_schedule, "since": since,
-        "total_family": total_family, "potential_points": potential, "leaderboard": leaderboard,
+        "total_family": total_family, "potential_points": potential, "potential_breakdown": breakdown, "leaderboard": leaderboard,
         "rewards": rewards, "claims": [dict(c) for c in claims], "pending": [dict(p) for p in pending], "logs": [dict(l) for l in logs],
     }
 
