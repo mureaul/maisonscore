@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.0.1</title>
+  <title>MaisonScore v20.0.2</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -550,25 +550,7 @@
         <div id="prefsList" class="pref-grid"></div>
       </div>
 
-      <div class="card">
-        <h2>
-          <span>Lisseur / équilibrage de charge (aperçu &amp; calendrier)</span>
-          <div class="card-toolbar" style="flex:0 1 auto;">
-            <select id="rebalanceHorizon" onchange="loadRebalancePreview()" style="min-height:32px;height:32px;font-size:0.8rem;">
-              <option value="21">21 jours</option>
-              <option value="35" selected>35 jours</option>
-              <option value="60">60 jours</option>
-            </select>
-            <label class="item-meta" style="cursor:pointer;margin-top:0;"><input type="checkbox" id="rebalanceIncludeOverdue" checked onchange="loadRebalancePreview()" /> Inclure retards</label>
-            <button type="button" class="secondary" onclick="loadRebalancePreview()">Actualiser</button>
-            <button type="button" class="primary" id="applyRebalanceBtn" onclick="applyGlobalRebalance()">Appliquer le lissage</button>
-          </div>
-        </h2>
-        <div id="rebalanceMetrics" class="rebalance-metrics"></div>
-        <div id="rebalanceChartWrap" class="chart-wrap"></div>
-        <div id="rebalanceCalendarGrid" class="rebalance-cal-grid"></div>
-        <div id="rebalanceChangesList" class="rebalance-changes"></div>
-      </div>
+
 
       <div class="card">
         <h2>
@@ -640,6 +622,7 @@
         <button type="button" data-sub="zones">Zones</button>
         <button type="button" data-sub="bonus">Pondération</button>
         <button type="button" data-sub="library">Bibliothèques</button>
+        <button type="button" data-sub="planner">Lissage</button>
         <button type="button" data-sub="backups">Sauvegardes</button>
         <button type="button" data-sub="maintenance">Maintenance</button>
       </div>
@@ -655,7 +638,7 @@
       <div class="card compact-card" data-admin-group="tasks">
         <h2>
           <span class="card-title-left">Toutes les tâches (édition modale) <span class="badge" id="adminTasksCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-action" id="toggleAllAdminTasksBtn" title="Tout déplier" aria-label="Tout déplier" onclick="toggleAllAdminTasks()"></button><button type="button" class="icon-plus" title="Ajouter une tâche" onclick="openAddTask()">+</button></span>
+          <span class="card-title-actions"><button type="button" class="secondary" onclick="applyAdminSubtab('planner')">Lissage</button><button type="button" class="icon-action" id="toggleAllAdminTasksBtn" title="Tout déplier" aria-label="Tout déplier" onclick="toggleAllAdminTasks()"></button><button type="button" class="icon-plus" title="Ajouter une tâche" onclick="openAddTask()">+</button></span>
         </h2>
         <div class="planner-toolbar" style="margin-bottom:10px;">
           <div class="planner-filters" style="flex:1;">
@@ -811,7 +794,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.1</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.2</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -853,6 +836,26 @@
             <button type="button" class="primary" onclick="saveGithubBackupSettings()">Enregistrer</button>
           </div>
         </div>
+      </div>
+
+            <div class="card compact-card" data-admin-group="planner">
+        <h2>
+          <span class="card-title-left">Lisseur / équilibrage de charge (aperçu &amp; calendrier)</span>
+          <div class="card-toolbar" style="flex:0 1 auto;">
+            <select id="rebalanceHorizon" onchange="loadRebalancePreview()" style="min-height:32px;height:32px;font-size:0.8rem;">
+              <option value="21">21 jours</option>
+              <option value="35" selected>35 jours</option>
+              <option value="60">60 jours</option>
+            </select>
+            <label class="item-meta" style="cursor:pointer;margin-top:0;"><input type="checkbox" id="rebalanceIncludeOverdue" checked onchange="loadRebalancePreview()" /> Inclure retards</label>
+            <button type="button" class="secondary" onclick="loadRebalancePreview()">Actualiser</button>
+            <button type="button" class="primary" id="applyRebalanceBtn" onclick="applyGlobalRebalance()">Appliquer le lissage</button>
+          </div>
+        </h2>
+        <div id="rebalanceMetrics" class="rebalance-metrics"></div>
+        <div id="rebalanceChartWrap" class="chart-wrap"></div>
+        <div id="rebalanceCalendarGrid" class="rebalance-cal-grid"></div>
+        <div id="rebalanceChangesList" class="rebalance-changes"></div>
       </div>
 
       <div class="card compact-card admin-only-card" style="border-color:var(--danger);" data-admin-group="maintenance">
@@ -927,6 +930,7 @@
     <div class="form-row" id="metaLevelRow"><label class="field-label">Niveau <select id="metaLevelSelect" onchange="syncMetaModalDirty()"></select></label></div>
     <div class="form-row" id="metaDaysRow">
       <label class="field-label">Intervalle en jours (vide = unique) <input id="metaDaysInput" type="number" min="1" placeholder="Ex: 7" oninput="syncMetaModalDirty()" /></label>
+      <label class="field-label">Fenêtre de tolérance (± jours) <input id="metaToleranceInput" type="number" min="0" max="365" placeholder="Ex: 2" oninput="syncMetaModalDirty()" /></label>
       <label class="field-label">Seuil favoris (min. réalisations) <input id="metaThresholdInput" type="number" min="1" max="999" placeholder="Ex: 3" oninput="syncMetaModalDirty()" /></label>
     </div>
     <div class="form-row" id="metaMemberRow">
@@ -1422,7 +1426,7 @@
     const effectiveSub = isAdmin ? sub : (sub === 'tasks' ? 'tasks' : 'rewards');
     currentAdminSub = effectiveSub;
     document.querySelectorAll('#adminSubtabs button').forEach(b => {
-      const allowed = isAdmin || b.dataset.sub === 'rewards' || (isAdult && b.dataset.sub === 'tasks');
+      const allowed = isAdmin || b.dataset.sub === 'rewards' || (isAdult && (b.dataset.sub === 'tasks' || b.dataset.sub === 'planner'));
       b.classList.toggle('hidden', !allowed);
       b.classList.toggle('active', b.dataset.sub === effectiveSub);
     });
@@ -1824,6 +1828,7 @@
       kind: document.getElementById('metaKind').value, mode: document.getElementById('metaMode').value,
       name: document.getElementById('metaNameInput').value.trim(), order: document.getElementById('metaOrderInput').value,
       level: document.getElementById('metaLevelSelect').value, days: document.getElementById('metaDaysInput').value,
+      tolerance: document.getElementById('metaToleranceInput').value,
       threshold: document.getElementById('metaThresholdInput').value, role: document.getElementById('metaMemberRole').value,
       color: document.getElementById('metaMemberColor').value, pass: document.getElementById('metaMemberPass').value,
       period: document.getElementById('metaRewardPeriod').value, percent: document.getElementById('metaRewardPercent').value,
@@ -1853,7 +1858,7 @@
       const item = mode === 'edit' ? frequencies.find(x => x.id === id) : null;
       document.getElementById('metaNameRow').classList.remove('hidden'); document.getElementById('metaDaysRow').classList.remove('hidden');
       document.getElementById('metaNameInput').value = item ? item.name : ''; document.getElementById('metaOrigKey').value = item ? item.name : '';
-      document.getElementById('metaDaysInput').value = item?.days_interval ?? ''; document.getElementById('metaThresholdInput').value = item?.min_count ?? 3;
+      document.getElementById('metaDaysInput').value = item?.days_interval ?? ''; document.getElementById('metaToleranceInput').value = item?.tolerance_days ?? ''; document.getElementById('metaThresholdInput').value = item?.min_count ?? 3;
       if (mode === 'edit') document.getElementById('metaDeleteBtn').classList.remove('hidden');
     } else if (kind === 'member') {
       const item = mode === 'edit' ? membersAdmin.find(x => x.id === id) : null;
@@ -1887,11 +1892,11 @@
         if (mode === 'create') await api('/api/zones', { method: 'POST', body: JSON.stringify({ name, level_id }) });
         else await api(`/api/zones/${id}`, { method: 'PUT', body: JSON.stringify({ name, level_id }) });
       } else if (kind === 'frequency') {
-        const name = document.getElementById('metaNameInput').value.trim(), rawDays = document.getElementById('metaDaysInput').value.trim();
-        const days_interval = rawDays === '' ? null : parseInt(rawDays, 10), min_count = parseInt(document.getElementById('metaThresholdInput').value, 10) || 3;
+        const name = document.getElementById('metaNameInput').value.trim(), rawDays = document.getElementById('metaDaysInput').value.trim(), rawTol = document.getElementById('metaToleranceInput').value.trim();
+        const days_interval = rawDays === '' ? null : parseInt(rawDays, 10), tolerance_days = rawTol === '' ? null : Math.max(0, parseInt(rawTol, 10)), min_count = parseInt(document.getElementById('metaThresholdInput').value, 10) || 3;
         if (!name) return showToast('Nom requis');
-        if (mode === 'create') await api('/api/frequencies', { method: 'POST', body: JSON.stringify({ name, days_interval, min_count }) });
-        else await api(`/api/frequencies/${id}`, { method: 'PUT', body: JSON.stringify({ name, days_interval, min_count }) });
+        if (mode === 'create') await api('/api/frequencies', { method: 'POST', body: JSON.stringify({ name, days_interval, tolerance_days, min_count }) });
+        else await api(`/api/frequencies/${id}`, { method: 'PUT', body: JSON.stringify({ name, days_interval, tolerance_days, min_count }) });
       } else if (kind === 'member') {
         const role = document.getElementById('metaMemberRole').value, color = document.getElementById('metaMemberColor').value, icon = document.getElementById('metaIconValue').value || 'memoji_1', pwd = document.getElementById('metaMemberPass').value;
         if (mode === 'create') { const name = document.getElementById('metaNameInput').value.trim(); if (!name || pwd.length < 4) return showToast('Nom et mot de passe (min 4 car.) requis'); await api('/api/members', { method: 'POST', body: JSON.stringify({ name, role, password: pwd, color, icon }) }); }
@@ -2120,11 +2125,12 @@
     document.getElementById('zonesCountBadge').textContent = zones.length;
     document.getElementById('zonesList').innerHTML = zones.map(z => `<div class="value-row" onclick="openMetaModal('zone', 'edit', ${z.id})"><div class="value-row-main"><span>${escapeHtml(z.name)}</span><span class="value-row-sub">(${escapeHtml(z.level_name || '—')})</span></div><div class="value-row-right"><span class="value-row-chevron">›</span></div></div>`).join('');
     document.getElementById('freqsCountBadge').textContent = frequencies.length;
-    document.getElementById('frequenciesList').innerHTML = frequencies.map(f => `<div class="value-row" onclick="openMetaModal('frequency', 'edit', ${f.id})"><div class="value-row-main"><span>${escapeHtml(f.name)}</span><span class="value-row-sub">${f.days_interval ? `${f.days_interval} j` : 'unique'}</span></div><div class="value-row-right"><span class="value-row-val">seuil ${f.min_count ?? 3}×</span><span class="value-row-chevron">›</span></div></div>`).join('');
+    document.getElementById('frequenciesList').innerHTML = frequencies.map(f => `<div class="value-row" onclick="openMetaModal('frequency', 'edit', ${f.id})"><div class="value-row-main"><span>${escapeHtml(f.name)}</span><span class="value-row-sub">${f.days_interval ? `${f.days_interval} j` : 'unique'}${f.tolerance_days != null ? ` • ±${f.tolerance_days} j` : ''}</span></div><div class="value-row-right"><span class="value-row-val">seuil ${f.min_count ?? 3}×</span><span class="value-row-chevron">›</span></div></div>`).join('');
     rewardsAdmin = await api('/api/rewards');
     document.getElementById('rewardsCountBadge').textContent = rewardsAdmin.length;
     document.getElementById('adminRewardsList').innerHTML = rewardsAdmin.map(r => `<div class="value-row" onclick="openMetaModal('reward', 'edit', ${r.id})"><div class="value-row-main">${renderEntityIcon(r.icon || 'trophy', 'challenge')}<span>${escapeHtml(r.label)}</span><span class="badge">${PERIOD_LABELS[r.period] || r.period}</span></div><div class="value-row-right"><span class="value-row-val">${r.target_percent}%</span><span class="value-row-chevron">›</span></div></div>`).join('');
     if (currentUser.role === 'admin') await loadBackupAdmin();
+    if (isAdultUser()) await loadRebalancePreview();
     await loadSchedulePlanner();
   }
 

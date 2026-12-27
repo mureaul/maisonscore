@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.0.1"
+APP_VERSION = "20.0.2"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -849,6 +849,7 @@ def compute_balanced_next_due(
     start_mmdd: str = "01-01",
     end_mmdd: str = "12-31",
     override_dues: Optional[dict[int, date]] = None,
+    tolerance_days: Optional[int] = None,
 ) -> date:
     """Calcule la prochaine échéance selon une fenêtre glissante bornée, saisonnalité et équilibrage (lun-dim)."""
     if not days_interval or days_interval <= 0:
@@ -864,6 +865,10 @@ def compute_balanced_next_due(
         return clamped
 
     min_d, max_d, min_anti_stick = _window_bounds_for_interval(days_interval)
+    if tolerance_days is not None:
+        tol = max(0, int(tolerance_days))
+        min_d = max(2, days_interval - tol)
+        max_d = days_interval + tol
     start_cand = done_date + timedelta(days=min_d)
     end_cand = done_date + timedelta(days=max_d)
     earliest_allowed = done_date + timedelta(days=max(2, min_anti_stick))
@@ -919,6 +924,7 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
     """Calcule un plan de re-lissage global sur les tâches actives non contraintes (avec aperçu avant/après)."""
     today = date.today()
     freq_map = get_frequency_map(conn)
+    tol_map = get_frequency_tolerance_map(conn)
     rows = conn.execute(
         """
         SELECT id, title, zone, frequency, points, child_bonus, icon, start_mmdd, end_mmdd,
@@ -969,7 +975,8 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             win_start = today
             win_end = today + timedelta(days=min(14, max(5, interval)))
         else:
-            tol = 2 if interval <= 7 else (3 if interval <= 14 else max(3, min(14, round(interval * 0.15))))
+            custom_tol = tol_map.get(t["frequency"])
+            tol = max(0, int(custom_tol)) if custom_tol is not None else (2 if interval <= 7 else (3 if interval <= 14 else max(3, min(14, round(interval * 0.15)))))
             win_start = max(today, old_due - timedelta(days=tol))
             win_end = old_due + timedelta(days=tol)
 
@@ -1072,6 +1079,10 @@ def add_frequency_days(base: date, days_interval: Optional[int]) -> date:
 
 def get_frequency_map(conn: sqlite3.Connection) -> dict[str, Optional[int]]:
     return {r["name"]: r["days_interval"] for r in conn.execute("SELECT name, days_interval FROM frequencies").fetchall()}
+
+
+def get_frequency_tolerance_map(conn: sqlite3.Connection) -> dict[str, Optional[int]]:
+    return {r["name"]: r["tolerance_days"] for r in conn.execute("SELECT name, tolerance_days FROM frequencies").fetchall()}
 
 
 def period_end_for_frequency(today: date, frequency: str, days_interval: Optional[int]) -> Optional[date]:
@@ -1196,7 +1207,7 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE, created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS levels (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, sort_order INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS zones (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, level_id INTEGER REFERENCES levels(id) ON DELETE SET NULL, sort_order INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS frequencies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, days_interval INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS frequencies (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, days_interval INTEGER, tolerance_days INTEGER, sort_order INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, zone TEXT NOT NULL, frequency TEXT NOT NULL DEFAULT 'Hebdo',
             start_mmdd TEXT NOT NULL DEFAULT '01-01', end_mmdd TEXT NOT NULL DEFAULT '12-31', points INTEGER NOT NULL DEFAULT 10,
@@ -1269,8 +1280,12 @@ def init_db() -> None:
     if default_level_id is not None:
         cur.execute("UPDATE zones SET level_id = ? WHERE level_id IS NULL", (default_level_id,))
 
+    ensure_column(conn, "frequencies", "tolerance_days", "INTEGER")
     for idx, (fname, days) in enumerate(DEFAULT_FREQUENCIES):
-        cur.execute("INSERT OR IGNORE INTO frequencies(name, days_interval, sort_order) VALUES(?, ?, ?)", (fname, days, idx))
+        tol_default = None
+        if days is not None and days > 1:
+            tol_default = 2 if days <= 7 else (3 if days <= 14 else max(3, min(14, round(days * 0.15))))
+        cur.execute("INSERT OR IGNORE INTO frequencies(name, days_interval, tolerance_days, sort_order) VALUES(?, ?, ?, ?)", (fname, days, tol_default, idx))
 
     if cur.execute("SELECT COUNT(*) AS c FROM members").fetchone()["c"] == 0:
         for name, role, pwd, color, icon in [
@@ -1416,12 +1431,14 @@ class ZoneUpdate(BaseModel):
 class FrequencyCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=40)
     days_interval: Optional[int] = Field(default=None, ge=1, le=3650)
+    tolerance_days: Optional[int] = Field(default=None, ge=0, le=365)
     min_count: Optional[int] = Field(default=3, ge=1, le=999)
 
 
 class FrequencyUpdate(BaseModel):
     name: str = Field(..., min_length=2, max_length=40)
     days_interval: Optional[int] = Field(default=None, ge=1, le=3650)
+    tolerance_days: Optional[int] = Field(default=None, ge=0, le=365)
     min_count: Optional[int] = Field(default=None, ge=1, le=999)
 
 
@@ -1753,7 +1770,7 @@ def get_meta(user: sqlite3.Row = Depends(get_current_user)) -> dict:
     conn = get_conn()
     levels = conn.execute("SELECT id, name, sort_order FROM levels ORDER BY sort_order ASC, lower(name) ASC, id ASC").fetchall()
     zones = conn.execute("SELECT z.id, z.name, z.level_id, z.sort_order, l.name AS level_name FROM zones z LEFT JOIN levels l ON l.id = z.level_id ORDER BY COALESCE(l.sort_order, 999) ASC, lower(z.name) ASC, z.id ASC").fetchall()
-    frequencies = conn.execute("SELECT f.id, f.name, f.days_interval, f.sort_order, COALESCE(pt.min_count, 3) AS min_count FROM frequencies f LEFT JOIN preference_thresholds pt ON pt.frequency = f.name ORDER BY CASE WHEN f.days_interval IS NULL THEN 999999 ELSE f.days_interval END ASC, lower(f.name) ASC, f.id ASC").fetchall()
+    frequencies = conn.execute("SELECT f.id, f.name, f.days_interval, f.tolerance_days, f.sort_order, COALESCE(pt.min_count, 3) AS min_count FROM frequencies f LEFT JOIN preference_thresholds pt ON pt.frequency = f.name ORDER BY CASE WHEN f.days_interval IS NULL THEN 999999 ELSE f.days_interval END ASC, lower(f.name) ASC, f.id ASC").fetchall()
     conn.close()
     return {"levels": [dict(r) for r in levels], "zones": [dict(r) for r in zones], "frequencies": [dict(r) for r in frequencies]}
 
@@ -1830,12 +1847,12 @@ def delete_zone(zone_id: int, admin: sqlite3.Row = Depends(require_admin)) -> di
 def create_frequency(req: FrequencyCreate, admin: sqlite3.Row = Depends(require_admin)) -> dict:
     conn = get_conn()
     max_order = conn.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM frequencies").fetchone()["n"]
-    cur = conn.execute("INSERT INTO frequencies(name, days_interval, sort_order) VALUES(?, ?, ?)", (req.name.strip(), req.days_interval, max_order))
+    cur = conn.execute("INSERT INTO frequencies(name, days_interval, tolerance_days, sort_order) VALUES(?, ?, ?, ?)", (req.name.strip(), req.days_interval, req.tolerance_days, max_order))
     set_setting_value(conn, f"freq_min_{req.name.strip()}", str(req.min_count or 3))
     conn.execute("INSERT INTO preference_thresholds(frequency, min_count) VALUES(?, ?) ON CONFLICT(frequency) DO UPDATE SET min_count = excluded.min_count", (req.name.strip(), req.min_count or 3))
     conn.commit()
     conn.close()
-    return {"id": cur.lastrowid, "name": req.name.strip(), "days_interval": req.days_interval}
+    return {"id": cur.lastrowid, "name": req.name.strip(), "days_interval": req.days_interval, "tolerance_days": req.tolerance_days}
 
 
 @app.put("/api/frequencies/{freq_id}")
@@ -1846,7 +1863,7 @@ def update_frequency(freq_id: int, req: FrequencyUpdate, admin: sqlite3.Row = De
         conn.close()
         raise HTTPException(status_code=404, detail="Fréquence introuvable")
     new_name = req.name.strip()
-    conn.execute("UPDATE frequencies SET name = ?, days_interval = ? WHERE id = ?", (new_name, req.days_interval, freq_id))
+    conn.execute("UPDATE frequencies SET name = ?, days_interval = ?, tolerance_days = ? WHERE id = ?", (new_name, req.days_interval, req.tolerance_days, freq_id))
     if new_name != old["name"]:
         conn.execute("UPDATE tasks SET frequency = ? WHERE frequency = ?", (new_name, old["name"]))
         conn.execute("UPDATE preference_thresholds SET frequency = ? WHERE frequency = ?", (new_name, old["name"]))
@@ -2011,8 +2028,9 @@ def complete_task(req: CompleteRequest, user: sqlite3.Row = Depends(get_current_
         points = int(task["points"]) + (int(task["child_bonus"]) if user["role"] == "enfant" else 0)
         minutes = 0
         if status == "approved":
-            freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
+            freq_row = conn.execute("SELECT days_interval, tolerance_days FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
             interval = freq_row["days_interval"] if freq_row else 7
+            tol_days = freq_row["tolerance_days"] if freq_row else None
             if interval:
                 is_constr = bool(task["is_constrained"]) if "is_constrained" in task.keys() else False
                 cur_due = None
@@ -2031,6 +2049,7 @@ def complete_task(req: CompleteRequest, user: sqlite3.Row = Depends(get_current_
                     current_next_due=cur_due,
                     start_mmdd=task["start_mmdd"] or "01-01",
                     end_mmdd=task["end_mmdd"] or "12-31",
+                    tolerance_days=tol_days,
                 )
                 conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_d.isoformat(), task["id"]))
             else:
@@ -2056,8 +2075,9 @@ def review_log(log_id: int, action: str = Query(..., pattern="^(approve|reject)$
     if new_status == "approved" and log["task_id"]:
         task = conn.execute("SELECT * FROM tasks WHERE id = ?", (log["task_id"],)).fetchone()
         if task:
-            freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
+            freq_row = conn.execute("SELECT days_interval, tolerance_days FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
             interval = freq_row["days_interval"] if freq_row else 7
+            tol_days = freq_row["tolerance_days"] if freq_row else None
             if interval:
                 is_constr = bool(task["is_constrained"]) if "is_constrained" in task.keys() else False
                 cur_due = None
@@ -2080,6 +2100,7 @@ def review_log(log_id: int, action: str = Query(..., pattern="^(approve|reject)$
                     current_next_due=cur_due,
                     start_mmdd=task["start_mmdd"] or "01-01",
                     end_mmdd=task["end_mmdd"] or "12-31",
+                    tolerance_days=tol_days,
                 )
                 conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_d.isoformat(), task["id"]))
             else:
