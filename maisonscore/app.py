@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.0.3"
+APP_VERSION = "20.1.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -957,7 +957,25 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             "old_due": due,
         })
 
-    before_loads = _load_daily_base_loads(conn, today, today + timedelta(days=horizon_days - 1))
+    # Identify daily recurring tasks (e.g. 'Quotidien' or days_interval == 1)
+    daily_tasks = [
+        t for t in tasks_meta
+        if t["days_interval"] == 1 or "quotid" in (t["frequency"] or "").strip().lower()
+    ]
+    daily_task_ids = {t["id"] for t in daily_tasks}
+
+    # Base loads for before_loads (non-daily tasks + daily tasks projected onto every day in season)
+    before_loads = {today + timedelta(days=i): 0 for i in range(horizon_days)}
+    for t in tasks_meta:
+        if t["id"] in daily_task_ids:
+            for i in range(horizon_days):
+                d = today + timedelta(days=i)
+                if is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d):
+                    before_loads[d] += t["points"]
+        else:
+            d = t["old_due"]
+            if d in before_loads:
+                before_loads[d] += t["points"]
 
     changes: list[dict] = []
     candidates = [t for t in tasks_meta if not t["is_constrained"] and t["days_interval"] and not _is_daily_or_punctual(t["frequency"], t["days_interval"])]
@@ -1019,9 +1037,15 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
 
     after_loads_map: dict[date, int] = {today + timedelta(days=i): 0 for i in range(horizon_days)}
     for t in tasks_meta:
-        d = working_dues[t["id"]]
-        if d in after_loads_map:
-            after_loads_map[d] += t["points"]
+        if t["id"] in daily_task_ids:
+            for i in range(horizon_days):
+                d = today + timedelta(days=i)
+                if is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d):
+                    after_loads_map[d] += t["points"]
+        else:
+            d = working_dues[t["id"]]
+            if d in after_loads_map:
+                after_loads_map[d] += t["points"]
 
     days_series = []
     for i in range(horizon_days):
@@ -1038,7 +1062,10 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
                 "in_season": is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d),
             }
             for t in tasks_meta
-            if working_dues[t["id"]] == d
+            if (
+                (t["id"] in daily_task_ids and is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d))
+                or (t["id"] not in daily_task_ids and working_dues[t["id"]] == d)
+            )
         ]
         constrained_count = sum(1 for dt in day_tasks if dt["is_constrained"])
         days_series.append({

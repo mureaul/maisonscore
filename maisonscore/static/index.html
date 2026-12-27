@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.0.3</title>
+  <title>MaisonScore v20.1.0</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -650,6 +650,9 @@
             <select id="adminTaskZoneFilter" onchange="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;">
               <option value="">Toutes les zones</option>
             </select>
+            <select id="adminTaskFreqFilter" onchange="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;">
+              <option value="">Toutes les fréquences</option>
+            </select>
             <select id="adminTaskStatusFilter" onchange="renderAdminTasks()" style="min-height:34px;height:34px;font-size:0.84rem;">
               <option value="all">Actives &amp; inactives</option>
               <option value="active">Actives uniquement</option>
@@ -798,7 +801,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.3</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.0</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1408,6 +1411,12 @@
     const lvlOpts = levels.map(l => `<option value="${l.id}">${escapeHtml(l.name)}</option>`).join('');
     for (const id of ['newTaskZone', 'editTaskZone']) { const el = document.getElementById(id), prev = el.value; el.innerHTML = zoneOpts; if (zones.some(z => z.name === prev)) el.value = prev; }
     for (const id of ['newTaskFreq', 'editTaskFreq']) { const el = document.getElementById(id), prev = el.value; el.innerHTML = freqOpts; if (frequencies.some(f => f.name === prev)) el.value = prev; }
+    const adminFreqSel = document.getElementById('adminTaskFreqFilter');
+    if (adminFreqSel) {
+      const prevAdminFreq = adminFreqSel.value;
+      adminFreqSel.innerHTML = '<option value="">Toutes les fréquences</option>' + freqOpts;
+      if (frequencies.some(f => f.name === prevAdminFreq)) adminFreqSel.value = prevAdminFreq;
+    }
     const metaLvlSel = document.getElementById('metaLevelSelect');
     if (metaLvlSel) { const prev = metaLvlSel.value; metaLvlSel.innerHTML = lvlOpts; if (levels.some(l => String(l.id) === prev)) metaLvlSel.value = prev; }
   }
@@ -2009,10 +2018,12 @@
   function renderAdminTasks() {
     const search = (document.getElementById('adminTaskSearch')?.value || '').trim().toLowerCase();
     const zoneFilter = document.getElementById('adminTaskZoneFilter')?.value || '';
+    const freqFilter = document.getElementById('adminTaskFreqFilter')?.value || '';
     const statusFilter = document.getElementById('adminTaskStatusFilter')?.value || 'all';
     const freqOrderMap = new Map(frequencies.map(f => [f.name, f.days_interval == null ? 999999 : Number(f.days_interval)]));
     const filtered = adminTasks.filter(t => {
       if (zoneFilter && t.zone !== zoneFilter) return false;
+      if (freqFilter && t.frequency !== freqFilter) return false;
       if (statusFilter === 'active' && !t.active) return false;
       if (statusFilter === 'inactive' && t.active) return false;
       if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
