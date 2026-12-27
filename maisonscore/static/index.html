@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.12</title>
+  <title>MaisonScore v20.1.13</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -501,6 +501,13 @@
       #leaderboard .item-main > span:not(.entity-icon) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
       #leaderboard .badge { padding: 1px 6px; font-size: 0.66rem; flex-shrink: 0; }
       #leaderboard > .list-item > strong { white-space: nowrap; flex-shrink: 0; font-size: 0.9rem; }
+      #tab-history .history-list-item { flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 8px; padding: 8px 0; }
+      #tab-history .history-list-item .item-main { flex: 1 1 0; min-width: 0; gap: 8px; align-items: flex-start; }
+      #tab-history .history-list-item .item-main > div { min-width: 0; overflow-wrap: anywhere; }
+      #tab-history .history-list-item .item-main > div > div:first-child { line-height: 1.3; }
+      #tab-history .history-list-item > strong { flex-shrink: 0; white-space: nowrap; font-size: 0.88rem; }
+      #tab-history .history-list-item .item-actions { flex: 0 0 auto; justify-content: flex-end; gap: 4px; }
+      #tab-history .history-list-item .item-actions .badge { padding: 2px 6px; font-size: 0.66rem; }
       .form-row { flex-direction: column; align-items: stretch; }
       .form-row input:not([type="color"]):not([type="checkbox"]),
       .form-row select, .form-row textarea, .form-row button, .field-label {
@@ -850,7 +857,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.12</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.13</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1776,12 +1783,12 @@
     } else pendCard.classList.add('hidden');
 
     document.getElementById('claimsList').innerHTML = data.claims.length ? data.claims.map(c => `
-      <div class="list-item"><div class="item-main">${renderEntityIcon(c.icon || 'trophy', 'challenge')}<div><div><strong>${escapeHtml(c.label)}</strong> <span class="badge">${PERIOD_LABELS[c.period] || c.period} • ${escapeHtml(c.period_key)}</span></div><div class="item-meta">Atteint le ${formatShortDate(c.reached_at)}${c.validated_at ? ` • Validé par ${escapeHtml(c.validated_by || 'Parent')}` : ''}</div></div></div>
+      <div class="list-item history-list-item"><div class="item-main">${renderEntityIcon(c.icon || 'trophy', 'challenge')}<div><div><strong>${escapeHtml(c.label)}</strong> <span class="badge">${PERIOD_LABELS[c.period] || c.period} • ${escapeHtml(c.period_key)}</span></div><div class="item-meta">Atteint le ${formatShortDate(c.reached_at)}${c.validated_at ? ` • Validé par ${escapeHtml(c.validated_by || 'Parent')}` : ''}</div></div></div>
       <div class="item-actions">${c.validated_at ? '<span class="badge done">Validé</span>' : (isAdult ? `<button type="button" class="amber" onclick="validateClaim(${c.id})">Valider</button>` : '<span class="badge pending">À valider</span>')}</div></div>
     `).join('') : '<p class="item-meta">Aucun challenge atteint pour le moment.</p>';
 
     document.getElementById('historyList').innerHTML = data.logs.length ? data.logs.map(l => `
-      <div class="list-item"><div class="item-main">${renderEntityIcon(l.icon || (l.is_initiative ? 'sparkle' : 'broom'), 'chore')}<div><div><strong>${escapeHtml(l.member_name)}</strong> — ${escapeHtml(l.task_title)} <span class="badge ${l.status}">${l.status}</span></div><div class="item-meta">${escapeHtml(l.zone)}${l.minutes_spent ? ` • ${l.minutes_spent} min` : ''} • ${formatShortDate(l.created_at)}</div></div></div><strong style="color:${l.status === 'rejected' ? 'var(--danger)' : 'var(--accent)'}">${l.status === 'rejected' ? 0 : l.points} pts</strong></div>
+      <div class="list-item history-list-item"><div class="item-main">${renderEntityIcon(l.icon || (l.is_initiative ? 'sparkle' : 'broom'), 'chore')}<div><div><strong>${escapeHtml(l.member_name)}</strong> — ${escapeHtml(l.task_title)} <span class="badge ${l.status}">${l.status}</span></div><div class="item-meta">${escapeHtml(l.zone)}${l.minutes_spent ? ` • ${l.minutes_spent} min` : ''} • ${formatShortDate(l.created_at)}</div></div></div><strong style="color:${l.status === 'rejected' ? 'var(--danger)' : 'var(--accent)'}">${l.status === 'rejected' ? 0 : l.points} pts</strong></div>
     `).join('') : '<p class="item-meta">Aucune action sur cette période.</p>';
   }
 
