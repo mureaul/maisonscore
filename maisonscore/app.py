@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.30"
+APP_VERSION = "20.1.31"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -3222,6 +3222,53 @@ def dashboard(period: str = Query(default="week", pattern="^(week|month|year)$")
         "total_family": total_family, "potential_points": potential, "potential_breakdown": breakdown, "leaderboard": leaderboard,
         "rewards": rewards, "claims": [dict(c) for c in claims], "pending": [dict(p) for p in pending], "logs": [dict(l) for l in logs],
     }
+
+
+def history_range_start(history_range: str, today: Optional[date] = None) -> Optional[date]:
+    reference = today or date.today()
+    if history_range == "all":
+        return None
+    if history_range == "7d":
+        return reference - timedelta(days=6)
+    if history_range == "30d":
+        return reference - timedelta(days=29)
+    if history_range in {"3m", "12m"}:
+        months_back = 3 if history_range == "3m" else 12
+        month_index = reference.year * 12 + reference.month - 1 - months_back
+        year, month_zero_based = divmod(month_index, 12)
+        month = month_zero_based + 1
+        return date(year, month, min(reference.day, calendar.monthrange(year, month)[1]))
+    raise ValueError(f"Unknown history range: {history_range}")
+
+
+@app.get("/api/history/logs")
+def history_logs(
+    history_range: str = Query(default="all", pattern="^(all|7d|30d|3m|12m)$"),
+    mine_only: bool = False,
+    user: sqlite3.Row = Depends(get_current_user),
+) -> dict:
+    start_date = history_range_start(history_range)
+    conditions, params = [], []
+    if start_date is not None:
+        conditions.append("l.created_at >= ?")
+        params.append(start_date.isoformat())
+    if mine_only:
+        conditions.append("l.member_id = ?")
+        params.append(user["id"])
+    where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    conn = get_conn()
+    try:
+        logs = conn.execute(
+            "SELECT l.*, m.name AS member_name, "
+            "COALESCE(t.icon, CASE WHEN l.is_initiative = 1 THEN 'sparkle' ELSE 'broom' END) AS icon "
+            "FROM completion_logs l JOIN members m ON m.id = l.member_id "
+            "LEFT JOIN tasks t ON t.id = l.task_id"
+            f"{where_clause} ORDER BY l.created_at DESC",
+            params,
+        ).fetchall()
+        return {"logs": [dict(log) for log in logs]}
+    finally:
+        conn.close()
 
 
 @app.get("/api/history/monthly")

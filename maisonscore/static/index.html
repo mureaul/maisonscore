@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.30</title>
+  <title>MaisonScore v20.1.31</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -280,6 +280,8 @@
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .card.compact-card { padding: 13px 14px; margin-bottom: 12px; }
     .card h2 { font-size: 1.05rem; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .history-controls { display: inline-flex; align-items: center; gap: 8px; }
+    .history-controls select { min-height: 32px; padding: 5px 10px; max-width: 220px; }
     .card-title-left { display: inline-flex; align-items: center; gap: 8px; }
     .card-title-actions { display: inline-flex; align-items: center; gap: 6px; }
     .card-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; flex: 1 1 auto; }
@@ -684,7 +686,16 @@
       <div class="card">
         <h2>
           <span>Historique de la période</span>
-          <button type="button" class="badge-toggle" id="mineOnlyBadge" onclick="toggleMineOnly()">Mon historique</button>
+          <span class="history-controls">
+            <select id="historyRangeFilter" aria-label="Période de l’historique">
+              <option value="all">Tout l’historique</option>
+              <option value="7d">Les 7 derniers jours</option>
+              <option value="30d">Les 30 derniers jours</option>
+              <option value="3m">Les 3 derniers mois</option>
+              <option value="12m">Les 12 derniers mois</option>
+            </select>
+            <button type="button" class="badge-toggle" id="mineOnlyBadge" onclick="toggleMineOnly()">Mon historique</button>
+          </span>
         </h2>
         <div id="historyList"></div>
       </div>
@@ -875,7 +886,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.30</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.31</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1179,6 +1190,7 @@
   let includeOutOfSeason = false;
   let taskPeriodFilter = 'all';
   let mineOnly = false;
+  let historyRange = 'all';
   let childBonusPotentialPercent = 100;
   let levels = [], zones = [], frequencies = [], tasks = [], adminTasks = [], prefs = [], membersAdmin = [], rewardsAdmin = [];
   const completingTaskIds = new Set();
@@ -1430,7 +1442,7 @@
   function closeInitiativeModal() {
     document.getElementById('initiativeModal').classList.add('hidden');
   }
-  function toggleMineOnly() { mineOnly = !mineOnly; syncToggleBadges(); loadDashboard(); }
+  function toggleMineOnly() { mineOnly = !mineOnly; syncToggleBadges(); loadHistoryLogs(); }
 
   function toggleCalcFreqCollapse(freqName) {
     if (collapsedCalcFreqs.has(freqName)) collapsedCalcFreqs.delete(freqName);
@@ -1696,7 +1708,7 @@
       collapseCalcFreqsOnNextRender = true;
       loadDashboard();
     }
-    if (btn.dataset.tab === 'history') { loadDashboard(); loadMonthlyChart(); }
+    if (btn.dataset.tab === 'history') { loadDashboard(); loadMonthlyChart(); loadHistoryLogs(); }
     if (btn.dataset.tab === 'tasks') loadMeta().then(loadTasks);
     if (btn.dataset.tab === 'admin') loadAdminData();
   }));
@@ -1725,6 +1737,7 @@
     currentPeriod = btn.dataset.period; calcFreqsInitialized = false; collapsedCalcFreqs.clear(); loadDashboard();
   }));
   document.getElementById('filterPeriod').addEventListener('change', (e) => { taskPeriodFilter = e.target.value || 'all'; renderTasks(); });
+  document.getElementById('historyRangeFilter').addEventListener('change', (e) => { historyRange = e.target.value || 'all'; loadHistoryLogs(); });
   document.getElementById('filterZone').addEventListener('change', renderTasks);
   document.getElementById('sortTasks').addEventListener('change', renderTasks);
 
@@ -1739,7 +1752,7 @@
   }
 
   async function loadDashboard() {
-    const data = await api(`/api/dashboard?period=${currentPeriod}&mine_only=${mineOnly}`);
+    const data = await api(`/api/dashboard?period=${currentPeriod}`);
     document.getElementById('familyScore').textContent = `${data.total_family} pts`;
     document.getElementById('potentialBreakdownText').textContent = `Cible : ${data.potential_points} pts`;
     const schedBadge = document.getElementById('dashboardScheduleBadge');
@@ -1804,6 +1817,10 @@
       <div class="item-actions">${c.validated_at ? '<span class="badge done">Validé</span>' : (isAdult ? `<button type="button" class="amber" onclick="validateClaim(${c.id})">Valider</button>` : '<span class="badge pending">À valider</span>')}</div></div>
     `).join('') : '<p class="item-meta">Aucun challenge atteint pour le moment.</p>';
 
+  }
+
+  async function loadHistoryLogs() {
+    const data = await api(`/api/history/logs?history_range=${historyRange}&mine_only=${mineOnly}`);
     const canDeleteHistory = currentUser?.role === 'admin';
     document.getElementById('historyList').innerHTML = data.logs.length ? data.logs.map(l => `
       <div class="list-item history-list-item"><div class="item-main">${renderEntityIcon(l.icon || (l.is_initiative ? 'sparkle' : 'broom'), 'chore')}<div><div><strong>${escapeHtml(l.member_name)}</strong> — ${escapeHtml(l.task_title)} <span class="badge ${l.status}">${l.status}</span></div><div class="item-meta">${escapeHtml(l.zone)}${l.minutes_spent ? ` • ${l.minutes_spent} min` : ''} • ${formatShortDate(l.created_at)}</div></div></div><div class="item-actions"><strong style="color:${l.status === 'rejected' ? 'var(--danger)' : 'var(--accent)'}">${l.status === 'rejected' ? 0 : l.points} pts</strong>${canDeleteHistory ? `<button type="button" class="danger" aria-label="Supprimer l’action ${escapeHtml(l.task_title)}" onclick="deleteHistoryLog(${l.id})">Supprimer</button>` : ''}</div></div>
@@ -2511,7 +2528,9 @@
     try {
       await api(`/api/logs/${logId}`, { method: 'DELETE' });
       showToast('Action supprimée de l’historique');
-      await Promise.all([loadDashboard(), loadMonthlyChart(), loadTasks()]);
+      const refreshes = [loadDashboard(), loadMonthlyChart(), loadTasks()];
+      if (!document.getElementById('tab-history').classList.contains('hidden')) refreshes.push(loadHistoryLogs());
+      await Promise.all(refreshes);
     } catch (e) {
       showToast(e.message);
     }
