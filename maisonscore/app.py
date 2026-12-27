@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.5"
+APP_VERSION = "20.1.6"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1147,38 +1147,55 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         period_start_date = ref_date.replace(month=1, day=1)
         period_end_date = ref_date.replace(month=12, day=31)
     days = (period_end_date - period_start_date).days + 1
+    today = date.today()
+    is_current_period = period_start_date <= today <= period_end_date
+    first_completion = conn.execute(
+        "SELECT MIN(substr(created_at, 1, 10)) AS first_date FROM completion_logs WHERE status = 'approved'"
+    ).fetchone()["first_date"]
+    try:
+        history_start_date = date.fromisoformat(first_completion) if first_completion else today
+    except ValueError:
+        history_start_date = today
+    calculation_start_date = max(period_start_date, history_start_date)
 
     def projected_due_dates(
         next_due: str,
         interval: Optional[int],
         start_mmdd: str,
         end_mmdd: str,
-    ) -> list[str]:
+    ) -> list[dict[str, str]]:
+        if calculation_start_date > period_end_date:
+            return []
         try:
             due_date = date.fromisoformat(str(next_due)[:10])
         except ValueError:
             return []
         if interval is None or interval <= 0:
-            return [due_date.isoformat()] if (
-                period_start_date <= due_date <= period_end_date
-                and is_in_validity_period(start_mmdd, end_mmdd, due_date)
-            ) else []
-        if due_date < period_start_date:
-            intervals_to_skip = (period_start_date - due_date).days // interval
+            if calculation_start_date <= due_date <= period_end_date and is_in_validity_period(start_mmdd, end_mmdd, due_date):
+                return [{"date": due_date.isoformat(), "source": "projected"}]
+            if is_current_period and history_start_date <= due_date < period_start_date and is_in_validity_period(start_mmdd, end_mmdd, due_date):
+                return [{"date": due_date.isoformat(), "source": "overdue"}]
+            return []
+        if is_current_period and history_start_date <= due_date < period_start_date:
+            if is_in_validity_period(start_mmdd, end_mmdd, due_date):
+                return [{"date": due_date.isoformat(), "source": "overdue"}]
+            return []
+        if due_date < calculation_start_date:
+            intervals_to_skip = (calculation_start_date - due_date).days // interval
             due_date += timedelta(days=interval * intervals_to_skip)
-            if due_date < period_start_date:
+            if due_date < calculation_start_date:
                 due_date += timedelta(days=interval)
         elif due_date > period_end_date:
             intervals_to_skip = (due_date - period_end_date).days // interval
             due_date -= timedelta(days=interval * intervals_to_skip)
             if due_date > period_end_date:
                 due_date -= timedelta(days=interval)
-        while due_date - timedelta(days=interval) >= period_start_date:
+        while due_date - timedelta(days=interval) >= calculation_start_date:
             due_date -= timedelta(days=interval)
         due_dates = []
         while due_date <= period_end_date:
             if is_in_validity_period(start_mmdd, end_mmdd, due_date):
-                due_dates.append(due_date.isoformat())
+                due_dates.append({"date": due_date.isoformat(), "source": "projected"})
             due_date += timedelta(days=interval)
         return due_dates
 
@@ -1195,7 +1212,7 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         WHERE status = 'approved' AND task_id IS NOT NULL
           AND created_at >= ? AND created_at < ?
         """,
-        (period_start_date.isoformat(), period_end_exclusive),
+        (calculation_start_date.isoformat(), period_end_exclusive),
     ).fetchall()
     actual_dates_by_task: dict[int, set[date]] = {}
     for completion in completion_rows:
@@ -1217,7 +1234,7 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         )
         ORDER BY lower(t.title) ASC
         """,
-        (period_start_date.isoformat(), period_end_exclusive),
+        (calculation_start_date.isoformat(), period_end_exclusive),
     ).fetchall()
     base_total = 0
     bonus_total = 0
@@ -1225,7 +1242,7 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     for r in rows:
         freq_name = r["frequency"] or "Ponctuel"
         interval = freq_map.get(freq_name)
-        projected_dates = set(projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"]))
+        projected_dates = projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"])
         actual_dates = sorted(
             due_date for due_date in actual_dates_by_task.get(int(r["id"]), set())
             if is_in_validity_period(r["start_mmdd"], r["end_mmdd"], due_date)
@@ -1234,10 +1251,13 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
             if projected_dates:
                 nearest_projected = min(
                     projected_dates,
-                    key=lambda due_date: abs((date.fromisoformat(due_date) - actual_date).days),
+                    key=lambda due_date: abs((date.fromisoformat(due_date["date"]) - actual_date).days),
                 )
                 projected_dates.remove(nearest_projected)
-        due_dates = sorted(projected_dates | {actual_date.isoformat() for actual_date in actual_dates})
+        due_dates = sorted(
+            projected_dates + [{"date": actual_date.isoformat(), "source": "actual"} for actual_date in actual_dates],
+            key=lambda due_date: due_date["date"],
+        )
         occurrences = len(due_dates)
         pts = int(r["points"] or 0)
         cbonus = int(r["child_bonus"] or 0)
@@ -1283,6 +1303,8 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         "period_days": days,
         "period_start": period_start_date.isoformat(),
         "period_end": period_end_date.isoformat(),
+        "history_start_date": history_start_date.isoformat(),
+        "history_start_is_fallback": not bool(first_completion),
         "potential_points": potential_points,
         "raw_total": raw_total,
         "min_floor_applied": False,
