@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.28"
+APP_VERSION = "20.1.29"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -885,6 +885,79 @@ def _structural_occurrences(task: dict, first_due: date, today: date, horizon_en
     return occurrences
 
 
+def _projected_due_dates_for_period(
+    next_due: str,
+    interval: Optional[int],
+    start_mmdd: str,
+    end_mmdd: str,
+    period_start: date,
+    period_end: date,
+    today: date,
+    history_start_date: date,
+) -> list[dict[str, str]]:
+    calculation_start = max(period_start, history_start_date)
+    if calculation_start > period_end:
+        return []
+    try:
+        due_date = date.fromisoformat(str(next_due)[:10])
+    except ValueError:
+        return []
+
+    is_current_period = period_start <= today <= period_end
+    if interval is None or interval <= 0:
+        if calculation_start <= due_date <= period_end and is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            return [{"date": due_date.isoformat(), "source": "projected"}]
+        if is_current_period and history_start_date <= due_date < period_start and is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            return [{"date": due_date.isoformat(), "source": "overdue"}]
+        return []
+    if is_current_period and history_start_date <= due_date < period_start:
+        if is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            return [{"date": due_date.isoformat(), "source": "overdue"}]
+        return []
+    if due_date < calculation_start:
+        intervals_to_skip = (calculation_start - due_date).days
+        due_date += timedelta(days=interval * ((intervals_to_skip + interval - 1) // interval))
+    else:
+        intervals_to_rewind = (due_date - calculation_start).days // interval
+        due_date -= timedelta(days=interval * intervals_to_rewind)
+    if due_date > period_end:
+        return []
+
+    due_dates = []
+    while due_date <= period_end:
+        if is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            due_dates.append({"date": due_date.isoformat(), "source": "projected"})
+        due_date += timedelta(days=interval)
+    return due_dates
+
+
+def _recurrence_dates_in_range(
+    next_due: date,
+    interval: Optional[int],
+    start_mmdd: str,
+    end_mmdd: str,
+    period_start: date,
+    period_end: date,
+) -> list[date]:
+    if interval is None or interval <= 0:
+        return [next_due] if period_start <= next_due <= period_end and is_in_validity_period(start_mmdd, end_mmdd, next_due) else []
+    due_date = next_due
+    if due_date < period_start:
+        intervals_to_skip = (period_start - due_date).days
+        due_date += timedelta(days=interval * ((intervals_to_skip + interval - 1) // interval))
+    elif due_date > period_end:
+        intervals_to_rewind = (due_date - period_end).days
+        due_date -= timedelta(days=interval * ((intervals_to_rewind + interval - 1) // interval))
+    dates = []
+    while due_date < period_start:
+        due_date += timedelta(days=interval)
+    while due_date <= period_end:
+        if is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            dates.append(due_date)
+        due_date += timedelta(days=interval)
+    return dates
+
+
 def _add_structural_occurrences(
     task: dict,
     occurrences: list[date],
@@ -960,6 +1033,7 @@ def _optimize_structural_schedule(
     horizon_end: date,
     score_cutoff: Optional[tuple[float, int]] = None,
     count_fixed_structural: bool = False,
+    protected_windows: Optional[list[dict]] = None,
 ) -> tuple[dict[int, date], dict, dict]:
     point_loads: dict[date, int] = {}
     task_counts: dict[date, int] = {}
@@ -978,6 +1052,55 @@ def _optimize_structural_schedule(
         task["start_mmdd"] = task.get("start_mmdd") or "01-01"
         task["end_mmdd"] = task.get("end_mmdd") or "12-31"
         return task
+
+    def protected_occurrence_counts(task: dict, due: date) -> list[int]:
+        counts = []
+        for window in protected_windows or []:
+            if window["kind"] == "score":
+                counts.append(len(_projected_due_dates_for_period(
+                    due.isoformat(),
+                    task["days_interval"],
+                    task["start_mmdd"],
+                    task["end_mmdd"],
+                    window["start"],
+                    window["end"],
+                    window["today"],
+                    window["history_start"],
+                )))
+            elif window["kind"] == "planning":
+                planning_due = planning_due_for_task(
+                    due.isoformat(),
+                    task["frequency"],
+                    task["days_interval"],
+                    window["today"],
+                    task.get("last_validated_at"),
+                    window["history_start"],
+                )
+                is_within_filter = planning_due is not None and planning_due <= window["end"]
+                counts.extend((
+                    int(is_within_filter),
+                    int(is_within_filter and is_in_validity_period(
+                        task["start_mmdd"], task["end_mmdd"], planning_due
+                    )),
+                ))
+                counts.append(len(_recurrence_dates_in_range(
+                    due,
+                    task["days_interval"],
+                    task["start_mmdd"],
+                    task["end_mmdd"],
+                    window["start"],
+                    window["end"],
+                )))
+            else:
+                counts.append(len(_recurrence_dates_in_range(
+                    due,
+                    task["days_interval"],
+                    task["start_mmdd"],
+                    task["end_mmdd"],
+                    window["start"],
+                    window["end"],
+                )))
+        return counts
 
     fixed_tasks = [task_with_interval(row) for row in fixed_rows]
     movable_tasks = [task_with_interval(row) for row in movable_rows]
@@ -1032,9 +1155,12 @@ def _optimize_structural_schedule(
         candidates = _structural_date_candidates(task, today)
         representatives: dict[tuple[date, ...], date] = {}
         candidate_occurrences: dict[date, list[date]] = {}
+        protected_counts = protected_occurrence_counts(task, original_due)
         for candidate in candidates:
             occurrences = _structural_occurrences(task, candidate, today, horizon_end)
             candidate_occurrences[candidate] = occurrences
+            if protected_occurrence_counts(task, candidate) != protected_counts:
+                continue
             available_days.update(occurrences)
             projection_key = tuple(occurrences)
             previous = representatives.get(projection_key)
@@ -1042,6 +1168,9 @@ def _optimize_structural_schedule(
                 candidate == original_due and previous != original_due
             ):
                 representatives[projection_key] = candidate
+        if not representatives:
+            representatives[tuple(original_occurrences[task_id])] = original_due
+            candidate_occurrences[original_due] = original_occurrences[task_id]
         domains[task_id] = list(representatives.values())
         for candidate in domains[task_id]:
             projected[(task_id, candidate)] = candidate_occurrences[candidate]
@@ -1443,14 +1572,84 @@ def compute_balanced_next_due(
     return clamped_best
 
 
-def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
+def _planning_filter_window(filter_key: str, today: date) -> Optional[tuple[date, date]]:
+    if filter_key == "all":
+        return None
+    if filter_key == "today":
+        return today, today
+    if filter_key == "week":
+        start = today - timedelta(days=today.weekday())
+        return start, start + timedelta(days=6)
+    if filter_key == "next7":
+        return today, today + timedelta(days=7)
+    if filter_key == "month":
+        start = today.replace(day=1)
+        return start, month_end_date(today.year, today.month)
+    if filter_key == "next30":
+        return today, today + timedelta(days=30)
+    if filter_key == "quarter":
+        first_month = ((today.month - 1) // 3) * 3 + 1
+        start = today.replace(month=first_month, day=1)
+        return start, month_end_date(today.year, first_month + 2)
+    if filter_key == "year":
+        return date(today.year, 1, 1), date(today.year, 12, 31)
+    raise ValueError(f"Filtre de période inconnu : {filter_key}")
+
+
+def compute_structural_rebalance_plan(
+    conn: sqlite3.Connection,
+    planning_filter: str = "all",
+) -> dict:
     today = date.today()
     timeline_end = today + timedelta(days=365)
+    first_completion = conn.execute(
+        "SELECT MIN(substr(created_at, 1, 10)) AS first_date FROM completion_logs WHERE status = 'approved'"
+    ).fetchone()["first_date"]
+    try:
+        history_start_date = date.fromisoformat(first_completion) if first_completion else today
+    except ValueError:
+        history_start_date = today
+    current_week_start = today - timedelta(days=today.weekday())
+    current_month_start = today.replace(day=1)
+    protected_windows = [
+        {
+            "kind": "score",
+            "start": current_week_start,
+            "end": current_week_start + timedelta(days=6),
+            "today": today,
+            "history_start": history_start_date,
+        },
+        {
+            "kind": "score",
+            "start": current_month_start,
+            "end": month_end_date(today.year, today.month),
+            "today": today,
+            "history_start": history_start_date,
+        },
+        {
+            "kind": "score",
+            "start": date(today.year, 1, 1),
+            "end": date(today.year, 12, 31),
+            "today": today,
+            "history_start": history_start_date,
+        },
+    ]
+    planning_window = _planning_filter_window(planning_filter, today)
+    if planning_window:
+        protected_windows.append({
+            "kind": "planning",
+            "start": planning_window[0],
+            "end": planning_window[1],
+            "today": today,
+            "history_start": history_start_date,
+        })
     frequency_map = get_frequency_map(conn)
     rows = conn.execute(
         """
         SELECT id, title, zone, frequency, points, start_mmdd, end_mmdd,
-               COALESCE(is_constrained, 0) AS is_constrained, next_due
+               COALESCE(is_constrained, 0) AS is_constrained, next_due,
+               (SELECT MAX(cl.created_at) FROM completion_logs cl
+                WHERE cl.task_id = tasks.id AND cl.status = 'approved') AS last_validated_at
         FROM tasks
         WHERE active = 1
         ORDER BY points DESC, next_due ASC, id ASC
@@ -1482,6 +1681,7 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         today=today,
         horizon_end=timeline_end,
         score_cutoff=score_cutoff,
+        protected_windows=protected_windows,
     )
     changes: list[dict] = []
     schedule: list[dict] = []
@@ -1566,6 +1766,7 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     return {
         "today": today.isoformat(),
         "timeline_end": timeline_end.isoformat(),
+        "planning_filter": planning_filter,
         "eligible_count": len(candidates),
         "constrained_excluded": constrained_count,
         "short_interval_excluded": len(rows) - structural_count,
@@ -1719,7 +1920,6 @@ def compute_potential_breakdown_for_date(
         period_end_date = ref_date.replace(month=12, day=31)
     days = (period_end_date - period_start_date).days + 1
     today = date.today()
-    is_current_period = period_start_date <= today <= period_end_date
     first_completion = conn.execute(
         "SELECT MIN(substr(created_at, 1, 10)) AS first_date FROM completion_logs WHERE status = 'approved'"
     ).fetchone()["first_date"]
@@ -1728,43 +1928,6 @@ def compute_potential_breakdown_for_date(
     except ValueError:
         history_start_date = today
     calculation_start_date = max(period_start_date, history_start_date)
-
-    def projected_due_dates(
-        next_due: str,
-        interval: Optional[int],
-        start_mmdd: str,
-        end_mmdd: str,
-    ) -> list[dict[str, str]]:
-        if calculation_start_date > period_end_date:
-            return []
-        try:
-            due_date = date.fromisoformat(str(next_due)[:10])
-        except ValueError:
-            return []
-        if interval is None or interval <= 0:
-            if calculation_start_date <= due_date <= period_end_date and is_in_validity_period(start_mmdd, end_mmdd, due_date):
-                return [{"date": due_date.isoformat(), "source": "projected"}]
-            if is_current_period and history_start_date <= due_date < period_start_date and is_in_validity_period(start_mmdd, end_mmdd, due_date):
-                return [{"date": due_date.isoformat(), "source": "overdue"}]
-            return []
-        if is_current_period and history_start_date <= due_date < period_start_date:
-            if is_in_validity_period(start_mmdd, end_mmdd, due_date):
-                return [{"date": due_date.isoformat(), "source": "overdue"}]
-            return []
-        if due_date < calculation_start_date:
-            intervals_to_skip = (calculation_start_date - due_date).days
-            due_date += timedelta(days=interval * ((intervals_to_skip + interval - 1) // interval))
-        else:
-            intervals_to_rewind = (due_date - calculation_start_date).days // interval
-            due_date -= timedelta(days=interval * intervals_to_rewind)
-        if due_date > period_end_date:
-            return []
-        due_dates = []
-        while due_date <= period_end_date:
-            if is_in_validity_period(start_mmdd, end_mmdd, due_date):
-                due_dates.append({"date": due_date.isoformat(), "source": "projected"})
-            due_date += timedelta(days=interval)
-        return due_dates
 
     freq_rows = conn.execute(
         "SELECT name, days_interval FROM frequencies ORDER BY CASE WHEN days_interval IS NULL THEN 999999 ELSE days_interval END ASC, lower(name) ASC"
@@ -1810,7 +1973,16 @@ def compute_potential_breakdown_for_date(
         freq_name = r["frequency"] or "Ponctuel"
         interval = freq_map.get(freq_name)
         next_due = (due_overrides or {}).get(int(r["id"]), r["next_due"])
-        projected_dates = projected_due_dates(next_due, interval, r["start_mmdd"], r["end_mmdd"])
+        projected_dates = _projected_due_dates_for_period(
+            next_due,
+            interval,
+            r["start_mmdd"],
+            r["end_mmdd"],
+            period_start_date,
+            period_end_date,
+            today,
+            history_start_date,
+        )
         actual_dates = sorted(
             due_date for due_date in actual_dates_by_task.get(int(r["id"]), set())
             if is_in_validity_period(r["start_mmdd"], r["end_mmdd"], due_date)
@@ -2949,19 +3121,25 @@ def delete_log(log_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict
 
 
 @app.get("/api/planner/structural-rebalance/preview")
-def structural_rebalance_preview(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def structural_rebalance_preview(
+    planning_filter: str = Query(default="all", pattern="^(all|today|week|next7|month|next30|quarter|year)$"),
+    admin: sqlite3.Row = Depends(require_admin),
+) -> dict:
     conn = get_conn()
     try:
-        return compute_structural_rebalance_plan(conn)
+        return compute_structural_rebalance_plan(conn, planning_filter=planning_filter)
     finally:
         conn.close()
 
 
 @app.post("/api/planner/structural-rebalance/apply")
-def structural_rebalance_apply(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+def structural_rebalance_apply(
+    planning_filter: str = Query(default="all", pattern="^(all|today|week|next7|month|next30|quarter|year)$"),
+    admin: sqlite3.Row = Depends(require_admin),
+) -> dict:
     conn = get_conn()
     try:
-        plan = compute_structural_rebalance_plan(conn)
+        plan = compute_structural_rebalance_plan(conn, planning_filter=planning_filter)
         for change in plan["changes"]:
             conn.execute(
                 "UPDATE tasks SET next_due = ? WHERE id = ? AND active = 1 AND COALESCE(is_constrained, 0) = 0",

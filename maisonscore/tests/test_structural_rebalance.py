@@ -2,7 +2,12 @@ import unittest
 import sqlite3
 from datetime import date, timedelta
 
-from app import _optimize_structural_schedule, compute_structural_rebalance_plan
+from app import (
+    _optimize_structural_schedule,
+    _projected_due_dates_for_period,
+    _recurrence_dates_in_range,
+    compute_structural_rebalance_plan,
+)
 
 
 class StructuralRebalanceTests(unittest.TestCase):
@@ -168,11 +173,70 @@ class StructuralRebalanceTests(unittest.TestCase):
         self.assertGreaterEqual(assigned[1], date(2026, 2, 1))
         self.assertLessEqual(assigned[1], date(2026, 2, 28))
 
+    def test_rebalance_preserves_occurrences_and_scores_in_protected_periods(self):
+        today = date(2026, 1, 1)
+        task = {
+            "id": 1,
+            "frequency": "Mensuel",
+            "days_interval": 30,
+            "points": 10,
+            "start_mmdd": "01-01",
+            "end_mmdd": "12-31",
+            "next_due": "2026-02-01",
+        }
+        protected_windows = [
+            {
+                "kind": "score",
+                "start": date(2026, 1, 1),
+                "end": date(2026, 1, 31),
+                "today": today,
+                "history_start": today,
+            },
+            {
+                "kind": "planning",
+                "start": date(2026, 1, 1),
+                "end": date(2026, 1, 31),
+                "today": today,
+                "history_start": today,
+            },
+        ]
+
+        assigned, _, _ = _optimize_structural_schedule(
+            fixed_rows=[],
+            movable_rows=[task],
+            frequency_map={"Mensuel": 30},
+            today=today,
+            horizon_end=date(2027, 1, 1),
+            protected_windows=protected_windows,
+        )
+        new_due = assigned[1]
+
+        original_score_occurrences = _projected_due_dates_for_period(
+            task["next_due"], 30, "01-01", "12-31",
+            date(2026, 1, 1), date(2026, 1, 31), today, today,
+        )
+        new_score_occurrences = _projected_due_dates_for_period(
+            new_due.isoformat(), 30, "01-01", "12-31",
+            date(2026, 1, 1), date(2026, 1, 31), today, today,
+        )
+        original_planning_occurrences = _recurrence_dates_in_range(
+            date.fromisoformat(task["next_due"]), 30, "01-01", "12-31",
+            date(2026, 1, 1), date(2026, 1, 31),
+        )
+        new_planning_occurrences = _recurrence_dates_in_range(
+            new_due, 30, "01-01", "12-31",
+            date(2026, 1, 1), date(2026, 1, 31),
+        )
+
+        self.assertEqual(len(new_score_occurrences), len(original_score_occurrences))
+        self.assertEqual(len(new_planning_occurrences), len(original_planning_occurrences))
+
     def test_preview_rebalances_long_frequencies_and_keeps_constraints_fixed(self):
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row
         conn.executescript("""
             CREATE TABLE frequencies (name TEXT, days_interval INTEGER);
+            CREATE TABLE completion_logs (task_id INTEGER, created_at TEXT, status TEXT);
             CREATE TABLE tasks (
                 id INTEGER, title TEXT, zone TEXT, frequency TEXT, points INTEGER,
                 start_mmdd TEXT, end_mmdd TEXT, is_constrained INTEGER,

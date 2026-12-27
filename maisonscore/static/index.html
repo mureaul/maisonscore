@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.28</title>
+  <title>MaisonScore v20.1.29</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -870,7 +870,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.28</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.29</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -928,7 +928,7 @@
         <p class="item-meta" style="margin-top:0;">
           Optimisation globale des occurrences projetées sur 365 jours pour réduire les semaines et jours disponibles sans tâche, puis équilibrer les points quotidiens.
           Priorité ensuite à maintenir le dimanche sous 60 pts si les tâches fixes le permettent; les gros scores gardent une préférence pour le samedi.
-          Les périodes d'activité et les tâches contraintes sont respectées.
+          Les périodes d'activité et les tâches contraintes sont respectées. Le nombre d'occurrences et les scores projetés de la semaine, du mois et de l'année en cours, ainsi que ceux de la période sélectionnée dans la vue des tâches, sont préservés.
         </p>
         <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
         <p id="structuralRebalanceFilterStatus" class="item-meta" style="margin-top:0;"></p>
@@ -2248,7 +2248,8 @@
     const changesList = document.getElementById('structuralRebalanceChanges');
     const button = document.getElementById('applyStructuralRebalanceBtn');
     try {
-      structuralRebalancePlan = await api('/api/planner/structural-rebalance/preview');
+      const planningFilter = encodeURIComponent(taskPeriodFilter || 'all');
+      structuralRebalancePlan = await api(`/api/planner/structural-rebalance/preview?planning_filter=${planningFilter}`);
       const plan = structuralRebalancePlan;
       renderStructuralFrequencyFilter(plan);
       summary.innerHTML = `
@@ -2292,11 +2293,12 @@
     const count = structuralRebalancePlan?.changes_count || 0;
     if (!count || currentUser?.role !== 'admin') return;
     const confirmed = window.confirm(
-      `Répartir ${count} échéance(s) mensuelle(s) ou plus longue(s) sur leur prochaine période complète ? Les tâches contraintes et les périodes d'activité seront respectées.`
+      `Répartir ${count} échéance(s) mensuelle(s) ou plus longue(s) sur leur prochaine période complète ? Les tâches contraintes, les occurrences de la période protégée et les scores projetés seront préservés.`
     );
     if (!confirmed) return;
     try {
-      const result = await api('/api/planner/structural-rebalance/apply', { method: 'POST' });
+      const planningFilter = encodeURIComponent(structuralRebalancePlan?.planning_filter || 'all');
+      const result = await api(`/api/planner/structural-rebalance/apply?planning_filter=${planningFilter}`, { method: 'POST' });
       showToast(`Répartition appliquée (${result.applied_count} tâche(s) déplacée(s))`);
       await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard(), loadStructuralRebalancePreview()]);
     } catch (e) { showToast(e.message); }
