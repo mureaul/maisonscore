@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.6"
+APP_VERSION = "20.1.7"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1181,17 +1181,13 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
                 return [{"date": due_date.isoformat(), "source": "overdue"}]
             return []
         if due_date < calculation_start_date:
-            intervals_to_skip = (calculation_start_date - due_date).days // interval
-            due_date += timedelta(days=interval * intervals_to_skip)
-            if due_date < calculation_start_date:
-                due_date += timedelta(days=interval)
-        elif due_date > period_end_date:
-            intervals_to_skip = (due_date - period_end_date).days // interval
-            due_date -= timedelta(days=interval * intervals_to_skip)
-            if due_date > period_end_date:
-                due_date -= timedelta(days=interval)
-        while due_date - timedelta(days=interval) >= calculation_start_date:
-            due_date -= timedelta(days=interval)
+            intervals_to_skip = (calculation_start_date - due_date).days
+            due_date += timedelta(days=interval * ((intervals_to_skip + interval - 1) // interval))
+        else:
+            intervals_to_rewind = (due_date - calculation_start_date).days // interval
+            due_date -= timedelta(days=interval * intervals_to_rewind)
+        if due_date > period_end_date:
+            return []
         due_dates = []
         while due_date <= period_end_date:
             if is_in_validity_period(start_mmdd, end_mmdd, due_date):
