@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.0.0</title>
+  <title>MaisonScore v20.0.1</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -409,6 +409,19 @@
     .svg-status.ok { color: var(--accent); font-weight: 600; }
     .svg-status.err { color: #fca5a5; font-weight: 600; }
 
+
+    .rebalance-metrics { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+    .rebalance-metric { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; }
+    .rebalance-metric strong { color: var(--accent); font-size: 0.96rem; }
+    .rebalance-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    .rebalance-day { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px; min-height: 76px; display: flex; flex-direction: column; gap: 4px; }
+    .rebalance-day.is-today { border-color: var(--accent); }
+    .rebalance-day-head { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+    .rebalance-day-pts { font-size: 0.82rem; font-weight: 800; color: var(--text); }
+    .rebalance-day-delta { font-size: 0.68rem; color: var(--amber); }
+    .rebalance-changes { margin-top: 12px; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+    @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
     .toast {
       position: fixed; bottom: 20px; right: 20px; left: auto;
       background: var(--accent); color: #052e16; padding: 10px 16px;
@@ -535,6 +548,26 @@
         <h2 style="color:#d8b4fe;">⭐ Tes tâches favorites</h2>
         <p class="item-meta" style="margin-bottom:10px;">Tâches récurrentes actives ayant atteint le seuil de réalisation :</p>
         <div id="prefsList" class="pref-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Lisseur / équilibrage de charge (aperçu &amp; calendrier)</span>
+          <div class="card-toolbar" style="flex:0 1 auto;">
+            <select id="rebalanceHorizon" onchange="loadRebalancePreview()" style="min-height:32px;height:32px;font-size:0.8rem;">
+              <option value="21">21 jours</option>
+              <option value="35" selected>35 jours</option>
+              <option value="60">60 jours</option>
+            </select>
+            <label class="item-meta" style="cursor:pointer;margin-top:0;"><input type="checkbox" id="rebalanceIncludeOverdue" checked onchange="loadRebalancePreview()" /> Inclure retards</label>
+            <button type="button" class="secondary" onclick="loadRebalancePreview()">Actualiser</button>
+            <button type="button" class="primary" id="applyRebalanceBtn" onclick="applyGlobalRebalance()">Appliquer le lissage</button>
+          </div>
+        </h2>
+        <div id="rebalanceMetrics" class="rebalance-metrics"></div>
+        <div id="rebalanceChartWrap" class="chart-wrap"></div>
+        <div id="rebalanceCalendarGrid" class="rebalance-cal-grid"></div>
+        <div id="rebalanceChangesList" class="rebalance-changes"></div>
       </div>
 
       <div class="card">
@@ -778,7 +811,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.0</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.1</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1551,10 +1584,81 @@
     return null;
   }
 
+
+  let rebalancePlan = null;
+  async function loadRebalancePreview() {
+    if (!isAdultUser()) {
+      const card = document.getElementById('rebalanceMetrics')?.closest('.card');
+      if (card) card.classList.add('hidden');
+      return;
+    }
+    const horizon = parseInt(document.getElementById('rebalanceHorizon')?.value || '35', 10);
+    const incOverdue = !!document.getElementById('rebalanceIncludeOverdue')?.checked;
+    try {
+      rebalancePlan = await api(`/api/planner/rebalance/preview?horizon_days=${horizon}&include_overdue=${incOverdue}`);
+      renderRebalanceUI();
+    } catch (e) {
+      document.getElementById('rebalanceChartWrap').innerHTML = `<p class="item-meta">${escapeHtml(e.message)}</p>`;
+    }
+  }
+  function renderRebalanceUI() {
+    if (!rebalancePlan) return;
+    const m = rebalancePlan.metrics || {};
+    document.getElementById('rebalanceMetrics').innerHTML = `
+      <div class="rebalance-metric">Déplacements proposés : <strong>${rebalancePlan.changes_count}</strong></div>
+      <div class="rebalance-metric">Tâches contraintes (fixes) : <strong>${rebalancePlan.constrained_tasks}</strong></div>
+      <div class="rebalance-metric">Pic charge : <strong>${m.before_max ?? 0} → ${m.after_max ?? 0} pts</strong></div>
+      <div class="rebalance-metric">Écart-type : <strong>${m.before_std ?? 0} → ${m.after_std ?? 0}</strong></div>
+    `;
+    const btn = document.getElementById('applyRebalanceBtn');
+    if (btn) btn.disabled = !(rebalancePlan.changes_count > 0);
+
+    const days = rebalancePlan.days || [];
+    const colW = 24, gap = 6, padL = 36, padR = 12, padT = 18, padB = 34, plotH = 110;
+    const width = Math.max(320, padL + padR + days.length * (colW + gap) - gap);
+    const height = padT + padB + plotH;
+    const maxV = Math.max(20, ...days.map(d => Math.max(d.before_points || 0, d.after_points || 0)));
+    const bars = days.map((d, i) => {
+      const x = padL + i * (colW + gap);
+      const bh = ((d.before_points || 0) / maxV) * plotH;
+      const ah = ((d.after_points || 0) / maxV) * plotH;
+      const by = padT + plotH - bh;
+      const ay = padT + plotH - ah;
+      const half = Math.max(4, Math.floor((colW - 2) / 2));
+      return `
+        <rect x="${x}" y="${by}" width="${half}" height="${Math.max(1, bh)}" rx="2" fill="rgba(148,163,184,0.45)"><title>${d.date} Avant: ${d.before_points} pts</title></rect>
+        <rect x="${x + half + 1}" y="${ay}" width="${half}" height="${Math.max(1, ah)}" rx="2" fill="#10b981"><title>${d.date} Après: ${d.after_points} pts</title></rect>
+        <text x="${x + colW / 2}" y="${padT + plotH + 14}" text-anchor="middle" fill="#94a3b8" font-size="9">${d.date.slice(8, 10)}</text>
+      `;
+    }).join('');
+    document.getElementById('rebalanceChartWrap').innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" stroke="#334155"/>${bars}</svg>`;
+
+    document.getElementById('rebalanceCalendarGrid').innerHTML = days.slice(0, 28).map(d => {
+      const diff = (d.after_points || 0) - (d.before_points || 0);
+      const diffStr = diff === 0 ? '' : (diff > 0 ? `+${diff}` : `${diff}`);
+      return `<div class="rebalance-day ${d.date === rebalancePlan.today ? 'is-today' : ''}" title="${d.tasks.map(t => t.title + ' (' + t.points + ' pts)').join(', ')}"><div class="rebalance-day-head"><span>${d.weekday}</span><span>${d.date.slice(5)}</span></div><div class="rebalance-day-pts">${d.after_points} pts</div><div class="rebalance-day-delta">${diffStr ? `Δ ${diffStr} pts • ` : ''}${d.task_count} tâche(s)</div></div>`;
+    }).join('');
+
+    const changes = rebalancePlan.changes || [];
+    document.getElementById('rebalanceChangesList').innerHTML = changes.length
+      ? changes.map(c => `<div class="value-row static"><div class="value-row-main"><span>${escapeHtml(c.title)}</span><span class="badge">${escapeHtml(c.zone)}</span>${c.season_clamped ? '<span class="badge todo-now">Saison</span>' : ''}</div><div class="value-row-right"><span class="value-row-sub">${c.old_due} → <strong>${c.new_due}</strong> (${c.delta_days > 0 ? '+' : ''}${c.delta_days} j)</span></div></div>`).join('')
+      : '<div class="value-row static"><span class="value-row-sub">Aucun déplacement nécessaire, la charge est déjà équilibrée.</span></div>';
+  }
+  async function applyGlobalRebalance() {
+    if (!rebalancePlan || !rebalancePlan.changes_count) return;
+    const horizon = parseInt(document.getElementById('rebalanceHorizon')?.value || '35', 10);
+    const incOverdue = !!document.getElementById('rebalanceIncludeOverdue')?.checked;
+    try {
+      const res = await api('/api/planner/rebalance/apply', { method: 'POST', body: JSON.stringify({ horizon_days: horizon, include_overdue: incOverdue }) });
+      showToast(`Lissage appliqué (${res.applied_count} tâche(s) déplacée(s))`);
+      await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard(), loadRebalancePreview()]);
+    } catch (e) { showToast(e.message); }
+  }
+
   async function loadTasks() {
     const query = (currentUser.role === 'admin' && includeOutOfSeason) ? '?include_out_of_season=true' : '';
     const [taskRows, prefRows] = await Promise.all([api(`/api/tasks${query}`), api('/api/preferences')]);
-    tasks = taskRows; prefs = prefRows; renderPreferences(); renderTasks();
+    tasks = taskRows; prefs = prefRows; renderPreferences(); renderTasks(); await loadRebalancePreview();
   }
   function renderPreferences() {
     const card = document.getElementById('prefsCard');
