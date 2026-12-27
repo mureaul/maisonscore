@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.0</title>
+  <title>MaisonScore v20.1.1</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -146,6 +146,36 @@
     .challenge-bar-wrap { background: var(--bg); border-radius: 999px; height: 9px; overflow: hidden; border: 1px solid rgba(148, 163, 184, 0.2); }
     .challenge-bar { height: 100%; background: linear-gradient(90deg, var(--amber), var(--accent)); transition: width 0.3s; }
     .challenge-sub { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); flex-wrap: wrap; }
+
+    /* Calculation breakdown card */
+    .calc-summary {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .calc-formula { font-size: 0.92rem; color: var(--text); font-weight: 600; line-height: 1.45; }
+    .calc-formula strong { color: var(--accent); }
+    .calc-freq-groups { display: flex; flex-direction: column; gap: 10px; }
+    .calc-freq-group { background: var(--card-2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .calc-freq-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 9px 12px; background: rgba(15, 23, 42, 0.55); border-bottom: 1px solid var(--border);
+      cursor: pointer; user-select: none; font-weight: 700; font-size: 0.92rem;
+    }
+    .calc-freq-group.collapsed .calc-freq-header { border-bottom: none; }
+    .calc-freq-group.collapsed .calc-freq-body { display: none; }
+    .calc-freq-header .zone-caret { margin-right: 4px; }
+    .calc-freq-group.collapsed .zone-caret { transform: rotate(-90deg); }
+    .calc-freq-body { padding: 0 12px; }
+    .calc-task-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 8px 0; border-bottom: 1px solid rgba(51, 65, 85, 0.65); font-size: 0.86rem;
+    }
+    .calc-task-row:last-child { border-bottom: none; }
+    .calc-task-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .calc-task-left .entity-icon { --icon-size: 24px; }
+    .calc-task-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .calc-task-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-align: right; font-size: 0.82rem; color: var(--muted); }
+    .calc-task-total { color: var(--accent); font-weight: 800; min-width: 60px; }
 
     .planner-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .planner-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -409,7 +439,6 @@
     .svg-status.ok { color: var(--accent); font-weight: 600; }
     .svg-status.err { color: #fca5a5; font-weight: 600; }
 
-
     .rebalance-metrics { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
     .rebalance-metric { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; }
     .rebalance-metric strong { color: var(--accent); font-size: 0.96rem; }
@@ -444,10 +473,11 @@
       .card { padding: 14px; border-radius: 10px; margin-bottom: 12px; }
       .score-big { font-size: 1.9rem; }
       .card-toolbar { width: 100%; justify-content: flex-start; }
-      .card-toolbar select { flex: 1 1 auto; }
+      .card-toolbar select, .card-toolbar input { flex: 1 1 auto; }
       .challenge-row { grid-template-columns: 52px minmax(0, 1fr); gap: 10px; }
       .challenge-hero { --icon-size: 50px; }
       .challenge-row .item-actions { grid-column: 1 / -1; justify-content: flex-end; }
+      .calc-task-right { gap: 6px; font-size: 0.76rem; }
       .schedule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .task-row { grid-template-columns: 52px minmax(0, 1fr) auto 72px; gap: 8px; }
       .task-row.role-child { grid-template-columns: 52px minmax(0, 1fr) 72px; }
@@ -545,6 +575,18 @@
         </h2>
         <div id="rewardsList"></div>
       </div>
+
+      <div class="card" id="potentialCalcCard">
+        <h2>
+          <span>Détail du calcul de l'objectif</span>
+          <div class="card-title-actions">
+            <span class="badge" id="calcPeriodBadge"></span>
+            <button type="button" class="icon-action" id="toggleAllCalcFreqsBtn" title="Tout déplier" aria-label="Tout déplier" onclick="toggleAllCalcFreqs()"></button>
+          </div>
+        </h2>
+        <div id="potentialCalcSummary" class="calc-summary"></div>
+        <div id="potentialCalcList" class="calc-freq-groups"></div>
+      </div>
     </section>
 
     <section id="tab-tasks" class="hidden">
@@ -554,12 +596,11 @@
         <div id="prefsList" class="pref-grid"></div>
       </div>
 
-
-
       <div class="card">
         <h2>
           <span>À faire par niveau &amp; zone</span>
           <div class="card-toolbar">
+            <input id="filterTaskTitle" type="search" placeholder="Rechercher un titre..." oninput="renderTasks()" style="font-size:0.82rem;padding:6px 10px;min-height:34px;height:34px;max-width:210px;" />
             <select id="filterPeriod" style="font-size:0.82rem;padding:6px 10px;" title="Filtrer par période (inclut les tâches en retard)">
               <option value="all">Toutes périodes</option>
               <option value="today">Aujourd'hui</option>
@@ -801,7 +842,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.0</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.1</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -845,7 +886,7 @@
         </div>
       </div>
 
-            <div class="card compact-card" data-admin-group="planner">
+      <div class="card compact-card" data-admin-group="planner">
         <h2>
           <span class="card-title-left">Lisseur / équilibrage de charge (aperçu &amp; calendrier)</span>
           <div class="card-toolbar" style="flex:0 1 auto;">
@@ -1063,7 +1104,6 @@
   </div>
 </div>
 
-
 <div id="rebalanceDayModal" class="modal-backdrop hidden" onclick="closeRebalanceDayModal()">
   <div class="modal-box edit-box" onclick="event.stopPropagation()">
     <h2 id="rebalanceDayModalTitle" style="color:var(--accent);margin-bottom:4px;">Tâches du jour</h2>
@@ -1098,6 +1138,9 @@
   let visibleLevelKeys = [], visibleZoneKeys = [];
   const collapsedAdminLevels = new Set(), collapsedAdminZones = new Set();
   let adminVisibleLevelKeys = [], adminVisibleZoneKeys = [], adminHierarchyInitialized = false;
+  const collapsedCalcFreqs = new Set();
+  let calcFreqKeys = [], calcFreqsInitialized = false;
+  let lastPotentialBreakdown = null;
 
   const PERIOD_LABELS = { week: 'Hebdo', month: 'Mensuel', year: 'Annuel' };
   const PERIOD_ORDER = { week: 1, month: 2, year: 3 };
@@ -1338,6 +1381,102 @@
   }
   function toggleMineOnly() { mineOnly = !mineOnly; syncToggleBadges(); loadDashboard(); }
 
+  function toggleCalcFreqCollapse(freqName) {
+    if (collapsedCalcFreqs.has(freqName)) collapsedCalcFreqs.delete(freqName);
+    else collapsedCalcFreqs.add(freqName);
+    renderPotentialBreakdown(lastPotentialBreakdown);
+  }
+  function toggleAllCalcFreqs() {
+    if (!calcFreqKeys.length) return;
+    const allCollapsed = calcFreqKeys.every(k => collapsedCalcFreqs.has(k));
+    if (allCollapsed) collapsedCalcFreqs.clear();
+    else calcFreqKeys.forEach(k => collapsedCalcFreqs.add(k));
+    renderPotentialBreakdown(lastPotentialBreakdown);
+  }
+  function syncCalcToggleAllButton() {
+    const btn = document.getElementById('toggleAllCalcFreqsBtn');
+    if (!btn) return;
+    const allCollapsed = calcFreqKeys.length > 0 && calcFreqKeys.every(k => collapsedCalcFreqs.has(k));
+    const label = allCollapsed ? 'Tout déplier' : 'Tout replier';
+    btn.innerHTML = allCollapsed ? EXPAND_ALL_SVG : COLLAPSE_ALL_SVG;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+  function renderPotentialBreakdown(breakdown) {
+    lastPotentialBreakdown = breakdown;
+    const sumEl = document.getElementById('potentialCalcSummary');
+    const listEl = document.getElementById('potentialCalcList');
+    const badgeEl = document.getElementById('calcPeriodBadge');
+    if (!breakdown) {
+      if (sumEl) sumEl.innerHTML = '';
+      if (listEl) listEl.innerHTML = '<p class="item-meta">Aucune donnée disponible.</p>';
+      return;
+    }
+    if (badgeEl) badgeEl.textContent = `${PERIOD_LABELS[currentPeriod] || currentPeriod} • ${breakdown.period_days || 0} j`;
+    const pct = Number(breakdown.child_bonus_potential_percent ?? 100);
+    const basePts = Number(breakdown.base_points || 0);
+    const bonusPts = Number(breakdown.bonus_points || 0);
+    const weightedBonus = Number(breakdown.weighted_bonus_points || 0);
+    const rawTotal = Number(breakdown.raw_total ?? (basePts + weightedBonus));
+    const potPts = Number(breakdown.potential_points || 0);
+    sumEl.innerHTML = `
+      <div class="calc-formula">
+        Base : <strong>${basePts} pts</strong> + Bonus enfant pondéré (${pct}% de ${bonusPts} pts) : <strong>${weightedBonus} pts</strong> = <strong>${rawTotal} pts</strong>${breakdown.min_floor_applied ? ` → plancher appliqué : <strong>${potPts} pts</strong>` : ''}
+      </div>
+      <div class="item-meta" style="margin-top:0;">
+        Somme des tâches actives sur la période (${breakdown.period_days || 0} jours), groupées par fréquence. Occurrences = arrondi(jours / intervalle), minimum 1.
+      </div>
+    `;
+    const groups = breakdown.by_frequency || [];
+    calcFreqKeys = groups.map(g => g.frequency);
+    if (!calcFreqsInitialized && calcFreqKeys.length) {
+      calcFreqKeys.forEach(k => collapsedCalcFreqs.add(k));
+      calcFreqsInitialized = true;
+    }
+    syncCalcToggleAllButton();
+    if (!groups.length) {
+      listEl.innerHTML = '<p class="item-meta">Aucune tâche active sur cette période.</p>';
+      return;
+    }
+    listEl.innerHTML = groups.map(g => {
+      const isCollapsed = collapsedCalcFreqs.has(g.frequency);
+      const intervalLabel = g.days_interval ? `tous les ${g.days_interval} j` : 'unique';
+      const rowsHtml = (g.tasks || []).map(t => {
+        const bonusTxt = t.child_bonus > 0 ? ` + ${t.child_bonus}b` : '';
+        return `
+          <div class="calc-task-row">
+            <div class="calc-task-left">
+              ${renderEntityIcon(t.icon || 'broom', 'chore')}
+              <span class="calc-task-title" title="${escapeHtml(t.title)} (${escapeHtml(t.zone)})">${escapeHtml(t.title)}</span>
+              <span class="badge">${escapeHtml(t.zone)}</span>
+            </div>
+            <div class="calc-task-right">
+              <span>${t.points}${bonusTxt} × ${t.occurrences}</span>
+              <span class="calc-task-total">${t.subtotal} pts</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+      return `
+        <div class="calc-freq-group ${isCollapsed ? 'collapsed' : ''}">
+          <div class="calc-freq-header" data-calc-freq="${escapeHtml(g.frequency)}">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="zone-caret">▾</span>
+              <span>${escapeHtml(g.frequency)}</span>
+              <span class="badge">${(g.tasks || []).length} tâche(s)</span>
+              <span class="value-row-sub">${intervalLabel} • ×${g.occurrences}</span>
+            </div>
+            <span style="color:var(--accent);font-weight:800;">${g.total} pts</span>
+          </div>
+          <div class="calc-freq-body">${rowsHtml}</div>
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('.calc-freq-header[data-calc-freq]').forEach(h => {
+      h.addEventListener('click', () => toggleCalcFreqCollapse(h.dataset.calcFreq));
+    });
+  }
+
   function showCelebrate({ title, zone, points, status, icon }) {
     const isPending = status === 'pending';
     let header = `Bien joué ${currentUser.name} !`, tierLine = "Chaque petit geste fait avancer toute la famille.";
@@ -1378,6 +1517,7 @@
     if (token) await fetch('/api/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => {});
     token = ''; currentUser = null; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear();
     adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
+    calcFreqsInitialized = false; collapsedCalcFreqs.clear();
     localStorage.removeItem('ms_token'); document.getElementById('appView').classList.add('hidden'); document.getElementById('loginView').classList.remove('hidden'); loadPublicMembers();
   }
   async function loadMeta() {
@@ -1431,7 +1571,10 @@
     document.getElementById('toggleAddTaskBtn').classList.toggle('hidden', !isAdult);
     document.querySelectorAll('.admin-only-card').forEach(el => el.classList.toggle('hidden', !isAdmin));
     closeAddTask(); closeMetaModal(); closeIconModal(); closeScheduleCellModal();
-    includeOutOfSeason = false; taskPeriodFilter = 'all'; mineOnly = false; const fpEl = document.getElementById('filterPeriod'); if (fpEl) fpEl.value = 'all'; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear(); adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
+    includeOutOfSeason = false; taskPeriodFilter = 'all'; mineOnly = false;
+    const fpEl = document.getElementById('filterPeriod'); if (fpEl) fpEl.value = 'all';
+    const ftEl = document.getElementById('filterTaskTitle'); if (ftEl) ftEl.value = '';
+    hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear(); adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
     syncToggleBadges(); applyAdminSubtab(currentAdminSub);
     document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0]; setWindowPreset('01-01', '12-31');
     await loadSettings(); await loadMeta(); await loadDashboard(); await loadTasks();
@@ -1518,6 +1661,8 @@
         <div class="item-actions"><span class="badge ${r.unlocked ? 'done' : ''}">${r.unlocked ? 'Débloqué' : 'En cours'}</span></div>
       </div>`;
     }).join('') || '<p class="item-meta">Aucun challenge configuré pour cette période.</p>';
+
+    renderPotentialBreakdown(data.potential_breakdown || null);
 
     const pendCard = document.getElementById('pendingCard');
     if (isAdult && data.pending.length) {
@@ -1614,7 +1759,6 @@
     }
     return null;
   }
-
 
   let rebalancePlan = null;
   async function loadRebalancePreview() {
@@ -1746,13 +1890,16 @@
     }).join('');
   }
   function renderTasks() {
-    const zoneFilter = document.getElementById('filterZone').value, sortMode = document.getElementById('sortTasks').value;
+    const zoneFilter = document.getElementById('filterZone').value;
+    const titleFilter = (document.getElementById('filterTaskTitle')?.value || '').trim().toLowerCase();
+    const sortMode = document.getElementById('sortTasks').value;
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayDate = new Date();
     const periodCutoff = getTaskPeriodCutoff(taskPeriodFilter, todayDate);
     const isAdult = isAdultUser(), isChild = isChildUser();
     const filtered = tasks.filter(t => {
       if (zoneFilter && t.zone !== zoneFilter) return false;
+      if (titleFilter && !String(t.title || '').toLowerCase().includes(titleFilter)) return false;
       if (periodCutoff && String(t.next_due || '').slice(0, 10) > periodCutoff) return false;
       return true;
     });
@@ -1789,7 +1936,7 @@
         const overdueCount = ordered.filter(t => t.next_due < todayStr).length;
         const todayCount = ordered.filter(t => t.next_due === todayStr).length;
         lvlOverdueCount += overdueCount; lvlTodayCount += todayCount; lvlTaskCount += ordered.length;
-        const zCollapsed = collapsedZones.has(zoneName);
+        const zCollapsed = titleFilter ? false : collapsedZones.has(zoneName);
         const rowsHtml = ordered.map(t => {
           const isOverdue = t.next_due < todayStr, isToday = t.next_due === todayStr, isPending = Number(t.pending_validation) === 1;
           const pts = getTaskDisplayPoints(t), bonus = Number(t.child_bonus || 0);
@@ -1821,7 +1968,7 @@
         const zoneTodayBadge = todayCount ? `<span class="badge todo-now">${todayCount} aujourd'hui</span>` : '';
         return `<div class="zone-group ${zoneStateClass} ${zCollapsed ? 'collapsed' : ''}"><div class="zone-header" data-zone-name="${escapeHtml(zoneName)}"><div class="zone-header-left"><span class="zone-caret">▾</span><span>${escapeHtml(zoneName)}</span><span class="badge">${ordered.length}</span>${overdueCount ? `<span class="badge overdue">${overdueCount} en retard</span>` : ''}${zoneTodayBadge}</div></div><div class="zone-items">${rowsHtml}</div></div>`;
       }).join('');
-      const lCollapsed = collapsedLevels.has(lg.key);
+      const lCollapsed = titleFilter ? false : collapsedLevels.has(lg.key);
       const lvlStateClass = lvlOverdueCount ? 'has-overdue' : (lvlTodayCount ? 'has-today' : '');
       const lvlTodayBadge = lvlTodayCount ? `<span class="badge todo-now">${lvlTodayCount} aujourd'hui</span>` : '';
       return `<div class="level-group ${lvlStateClass} ${lCollapsed ? 'collapsed' : ''}"><div class="level-header" data-level-key="${escapeHtml(lg.key)}"><div class="level-header-left"><span class="level-caret">▾</span><span>${escapeHtml(lg.name)}</span><span class="badge">${lvlTaskCount}</span>${lvlOverdueCount ? `<span class="badge overdue">${lvlOverdueCount} en retard</span>` : ''}${lvlTodayBadge}</div></div><div class="level-body"><div class="zone-groups">${zonesHtml}</div></div></div>`;
@@ -2299,6 +2446,7 @@
     document.getElementById('metaSaveBtn').innerHTML = SAVE_ICON_SVG;
     syncToggleAllButton();
     syncAdminToggleAllButton();
+    syncCalcToggleAllButton();
     await loadPublicMembers();
     if (token) { try { currentUser = await api('/api/me'); await enterApp(); } catch { doLogout(); } }
   })();

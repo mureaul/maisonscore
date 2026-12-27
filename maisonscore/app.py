@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.0"
+APP_VERSION = "20.1.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -761,8 +761,6 @@ def is_in_validity_period(start_mmdd: str, end_mmdd: str, target: Optional[date]
     return (start_mmdd <= cur <= end_mmdd) if start_mmdd <= end_mmdd else (cur >= start_mmdd or cur <= end_mmdd)
 
 
-
-
 def _is_daily_or_punctual(frequency: str, days_interval: Optional[int]) -> bool:
     freq_low = (frequency or "").strip().lower()
     if days_interval is None or "ponct" in freq_low or "unique" in freq_low:
@@ -773,9 +771,7 @@ def _is_daily_or_punctual(frequency: str, days_interval: Optional[int]) -> bool:
 
 
 def _window_bounds_for_interval(interval: int) -> tuple[int, int, int]:
-    """Retourne (min_delta, max_delta, min_anti_stick) pour une fenêtre glissante bornée."""
     if interval <= 7:
-        # Hebdo : évite dimanche -> lundi (min_delta >= 5, anti-collage strict <= 1)
         return max(2, interval - 2), interval + 2, 2
     if interval <= 14:
         return max(7, interval - 3), interval + 3, 3
@@ -787,7 +783,6 @@ def _window_bounds_for_interval(interval: int) -> tuple[int, int, int]:
 
 
 def _clamp_to_season_window(candidate: date, start_mmdd: str, end_mmdd: str, fallback: date) -> tuple[date, bool]:
-    """Vérifie si candidate est dans [start_mmdd, end_mmdd]; sinon ramène à la fenêtre saisonnière la plus proche."""
     if is_in_validity_period(start_mmdd, end_mmdd, candidate):
         return candidate, False
     best_d: Optional[date] = None
@@ -811,7 +806,6 @@ def _load_daily_base_loads(
     exclude_task_id: Optional[int] = None,
     override_dues: Optional[dict[int, date]] = None,
 ) -> dict[date, int]:
-    """Charge journalière (score de base hors bonus enfant) déjà planifiée sur [start_date, end_date]."""
     loads: dict[date, int] = {}
     cur = start_date
     while cur <= end_date:
@@ -851,7 +845,6 @@ def compute_balanced_next_due(
     override_dues: Optional[dict[int, date]] = None,
     tolerance_days: Optional[int] = None,
 ) -> date:
-    """Calcule la prochaine échéance selon une fenêtre glissante bornée, saisonnalité et équilibrage (lun-dim)."""
     if not days_interval or days_interval <= 0:
         return done_date
     if _is_daily_or_punctual(frequency, days_interval):
@@ -921,7 +914,6 @@ def compute_balanced_next_due(
 
 
 def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 35, include_overdue: bool = True) -> dict:
-    """Calcule un plan de re-lissage global sur les tâches actives non contraintes (avec aperçu avant/après)."""
     today = date.today()
     freq_map = get_frequency_map(conn)
     tol_map = get_frequency_tolerance_map(conn)
@@ -957,14 +949,12 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             "old_due": due,
         })
 
-    # Identify daily recurring tasks (e.g. 'Quotidien' or days_interval == 1)
     daily_tasks = [
         t for t in tasks_meta
         if t["days_interval"] == 1 or "quotid" in (t["frequency"] or "").strip().lower()
     ]
     daily_task_ids = {t["id"] for t in daily_tasks}
 
-    # Base loads for before_loads (non-daily tasks + daily tasks projected onto every day in season)
     before_loads = {today + timedelta(days=i): 0 for i in range(horizon_days)}
     for t in tasks_meta:
         if t["id"] in daily_task_ids:
