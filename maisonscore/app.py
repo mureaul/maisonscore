@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.18"
+APP_VERSION = "20.1.20"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -831,25 +831,6 @@ def _load_daily_base_loads(
     return loads
 
 
-def _structural_month_count(days_interval: int) -> int:
-    return max(1, round(days_interval / 30.4375))
-
-
-def _structural_bucket(
-    target: date,
-    cycle_start: date,
-    days_interval: int,
-    month_count: int,
-) -> Optional[tuple[int, int]]:
-    offset = (target - cycle_start).days
-    if offset < 0 or offset >= days_interval:
-        return None
-    scaled_offset = offset * month_count
-    month_index = min(month_count - 1, scaled_offset // days_interval)
-    week_index = min(3, ((scaled_offset % days_interval) * 4) // days_interval)
-    return month_index, week_index
-
-
 def _high_score_cutoff(scores: list[int]) -> Optional[tuple[float, int]]:
     if len(scores) < 2:
         return None
@@ -857,6 +838,331 @@ def _high_score_cutoff(scores: list[int]) -> Optional[tuple[float, int]]:
     median = (ordered[(len(ordered) - 1) // 2] + ordered[len(ordered) // 2]) / 2
     upper_quartile = ordered[(3 * len(ordered) + 3) // 4 - 1]
     return median, upper_quartile
+
+
+def _structural_date_candidates(task: dict, today: date) -> list[date]:
+    interval = int(task["days_interval"])
+    first_available = next(
+        (today + timedelta(days=offset) for offset in range(366)
+         if is_in_validity_period(
+             task["start_mmdd"] or "01-01",
+             task["end_mmdd"] or "12-31",
+             today + timedelta(days=offset),
+         )),
+        None,
+    )
+    if first_available is None:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+    candidates = [
+        first_available + timedelta(days=offset)
+        for offset in range(interval)
+        if is_in_validity_period(
+            task["start_mmdd"] or "01-01",
+            task["end_mmdd"] or "12-31",
+            first_available + timedelta(days=offset),
+        )
+    ]
+    if not candidates:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+    return candidates
+
+
+def _structural_occurrences(task: dict, first_due: date, today: date, horizon_end: date) -> list[date]:
+    interval = int(task["days_interval"])
+    due = max(today, first_due)
+    occurrences = []
+    while due <= horizon_end:
+        if is_in_validity_period(
+            task["start_mmdd"] or "01-01",
+            task["end_mmdd"] or "12-31",
+            due,
+        ):
+            occurrences.append(due)
+        if interval <= 0:
+            break
+        due += timedelta(days=interval)
+    return occurrences
+
+
+def _add_structural_occurrences(
+    task: dict,
+    occurrences: list[date],
+    point_loads: dict[date, int],
+    task_counts: dict[date, int],
+    structural_counts: Optional[dict[date, int]] = None,
+) -> None:
+    points = int(task["points"] or 0)
+    for due in occurrences:
+        point_loads[due] = point_loads.get(due, 0) + points
+        task_counts[due] = task_counts.get(due, 0) + 1
+        if structural_counts is not None:
+            structural_counts[due] = structural_counts.get(due, 0) + 1
+
+
+def _structural_calendar_metrics(
+    point_loads: dict[date, int],
+    task_counts: dict[date, int],
+    structural_counts: dict[date, int],
+    available_days: set[date],
+) -> dict:
+    calendar_days = available_days | set(point_loads) | set(task_counts)
+    available_weeks = {day - timedelta(days=day.weekday()) for day in available_days}
+    occupied_weeks = {
+        day - timedelta(days=day.weekday())
+        for day in available_days
+        if structural_counts.get(day, 0) > 0
+    }
+    sundays = [day for day in calendar_days if day.weekday() == 6]
+    sunday_excess = [
+        max(0, point_loads.get(day, 0) - 60) for day in sundays
+    ]
+    return {
+        "empty_days": sum(structural_counts.get(day, 0) == 0 for day in available_days),
+        "empty_weeks": len(available_weeks - occupied_weeks),
+        "peak_points": max((point_loads.get(day, 0) for day in calendar_days), default=0),
+        "max_sunday_points": max((point_loads.get(day, 0) for day in sundays), default=0),
+        "sunday_overflow_points": sum(sunday_excess),
+        "sunday_overflow_penalty": sum(excess ** 2 for excess in sunday_excess),
+        "total_points": sum(point_loads.get(day, 0) for day in calendar_days),
+        "total_occurrences": sum(structural_counts.get(day, 0) for day in available_days),
+        "all_task_empty_days": sum(task_counts.get(day, 0) == 0 for day in calendar_days),
+    }
+
+
+def _optimize_structural_schedule(
+    fixed_rows: list[dict],
+    movable_rows: list[dict],
+    frequency_map: dict[str, Optional[int]],
+    today: date,
+    horizon_end: date,
+    score_cutoff: Optional[tuple[float, int]] = None,
+    count_fixed_structural: bool = False,
+) -> tuple[dict[int, date], dict, dict]:
+    point_loads: dict[date, int] = {}
+    task_counts: dict[date, int] = {}
+    structural_counts: dict[date, int] = {}
+    fixed_structural_counts: dict[date, int] = {}
+    available_days: set[date] = set()
+
+    def task_with_interval(row: dict) -> dict:
+        task = dict(row)
+        task["days_interval"] = int(
+            task.get("days_interval") or frequency_map.get(task["frequency"]) or 0
+        )
+        task["start_mmdd"] = task.get("start_mmdd") or "01-01"
+        task["end_mmdd"] = task.get("end_mmdd") or "12-31"
+        return task
+
+    fixed_tasks = [task_with_interval(row) for row in fixed_rows]
+    movable_tasks = [task_with_interval(row) for row in movable_rows]
+    for task in fixed_tasks:
+        try:
+            due = date.fromisoformat(str(task["next_due"])[:10])
+        except (ValueError, TypeError):
+            due = today
+        occurrences = _structural_occurrences(task, due, today, horizon_end)
+        structural_counts_for_task = (
+            fixed_structural_counts
+            if count_fixed_structural and task["days_interval"] >= 28
+            else None
+        )
+        _add_structural_occurrences(
+            task,
+            occurrences,
+            point_loads,
+            task_counts,
+            structural_counts_for_task,
+        )
+
+    structural_counts = dict(fixed_structural_counts)
+    structural_week_counts: dict[date, int] = {}
+    for due, count in structural_counts.items():
+        week_start = due - timedelta(days=due.weekday())
+        structural_week_counts[week_start] = structural_week_counts.get(week_start, 0) + count
+
+    domains: dict[int, list[date]] = {}
+    projected: dict[tuple[int, date], list[date]] = {}
+    original_occurrences: dict[int, list[date]] = {}
+    for task in movable_tasks:
+        task_id = int(task["id"])
+        try:
+            original_due = date.fromisoformat(str(task["next_due"])[:10])
+        except (ValueError, TypeError):
+            original_due = today
+        original_occurrences[task_id] = _structural_occurrences(
+            task, original_due, today, horizon_end
+        )
+        available_days.update(original_occurrences[task_id])
+        candidates = _structural_date_candidates(task, today)
+        representatives: dict[tuple[date, ...], date] = {}
+        candidate_occurrences: dict[date, list[date]] = {}
+        for candidate in candidates:
+            occurrences = _structural_occurrences(task, candidate, today, horizon_end)
+            candidate_occurrences[candidate] = occurrences
+            available_days.update(occurrences)
+            projection_key = tuple(occurrences)
+            previous = representatives.get(projection_key)
+            if previous is None or (
+                candidate == original_due and previous != original_due
+            ):
+                representatives[projection_key] = candidate
+        domains[task_id] = list(representatives.values())
+        for candidate in domains[task_id]:
+            projected[(task_id, candidate)] = candidate_occurrences[candidate]
+
+    if score_cutoff is None:
+        score_cutoff = _high_score_cutoff(
+            [int(task["points"] or 0) for task in movable_tasks]
+            + [
+                int(task["points"] or 0)
+                for task in fixed_tasks
+                if task["days_interval"] >= 28
+            ]
+        )
+
+    before_point_loads = dict(point_loads)
+    before_task_counts = dict(task_counts)
+    before_structural_counts = dict(fixed_structural_counts)
+    for task in movable_tasks:
+        task_id = int(task["id"])
+        occurrences = original_occurrences[task_id]
+        _add_structural_occurrences(
+            task,
+            occurrences,
+            before_point_loads,
+            before_task_counts,
+            before_structural_counts,
+        )
+    before_metrics = _structural_calendar_metrics(
+        before_point_loads,
+        before_task_counts,
+        before_structural_counts,
+        available_days,
+    )
+
+    movable_tasks.sort(key=lambda task: (-int(task["points"] or 0), int(task["id"])))
+    assigned: dict[int, date] = {}
+    assigned_occurrences: dict[int, list[date]] = {}
+
+    # Calendar coverage outranks the best-effort Sunday limit.
+    def candidate_key(
+        task: dict,
+        candidate: date,
+        objective_snapshot: tuple[int, int, int, int, int],
+    ) -> tuple:
+        occurrences = projected[(int(task["id"]), candidate)]
+        empty_weeks, empty_days, sunday_penalty, total_occurrences, squared_load = objective_snapshot
+        occurrence_days = set(occurrences)
+        occurrence_weeks = {
+            due - timedelta(days=due.weekday()) for due in occurrences
+        }
+        week_gains = sum(structural_week_counts.get(week, 0) == 0 for week in occurrence_weeks)
+        day_gains = sum(structural_counts.get(due, 0) == 0 for due in occurrence_days)
+        points = int(task["points"] or 0)
+        sunday_penalty_delta = sum(
+            max(0, point_loads.get(due, 0) + points - 60) ** 2
+            - max(0, point_loads.get(due, 0) - 60) ** 2
+            for due in occurrence_days
+            if due.weekday() == 6
+        )
+        squared_load_delta = sum(
+            (point_loads.get(due, 0) + points) ** 2 - point_loads.get(due, 0) ** 2
+            for due in occurrence_days
+        )
+        prefer_saturday = bool(
+            score_cutoff is not None
+            and points > score_cutoff[0]
+            and points >= score_cutoff[1]
+        )
+        saturday_points = (
+            sum(points for due in occurrence_days if due.weekday() == 5)
+            if prefer_saturday else 0
+        )
+        try:
+            old_due = date.fromisoformat(str(task["next_due"])[:10])
+        except (ValueError, TypeError):
+            old_due = None
+        return (
+            empty_weeks - week_gains,
+            empty_days - day_gains,
+            sunday_penalty + sunday_penalty_delta,
+            -(total_occurrences + len(occurrences)),
+            squared_load + squared_load_delta,
+            -saturday_points,
+            0 if candidate == old_due else 1,
+            candidate,
+        )
+
+    def current_objective() -> tuple[int, int, int, int, int]:
+        metrics = _structural_calendar_metrics(
+            point_loads, task_counts, structural_counts, available_days
+        )
+        calendar_days = available_days | set(point_loads) | set(task_counts)
+        return (
+            metrics["empty_weeks"],
+            metrics["empty_days"],
+            metrics["sunday_overflow_penalty"],
+            metrics["total_occurrences"],
+            sum(point_loads.get(day, 0) ** 2 for day in calendar_days),
+        )
+
+    def apply_task(task: dict, occurrences: list[date], multiplier: int) -> None:
+        points = int(task["points"] or 0) * multiplier
+        for due in occurrences:
+            point_loads[due] = point_loads.get(due, 0) + points
+            task_counts[due] = task_counts.get(due, 0) + multiplier
+            structural_counts[due] = structural_counts.get(due, 0) + multiplier
+            week_start = due - timedelta(days=due.weekday())
+            structural_week_counts[week_start] = (
+                structural_week_counts.get(week_start, 0) + multiplier
+            )
+            if point_loads[due] == 0:
+                point_loads.pop(due)
+            if task_counts[due] == 0:
+                task_counts.pop(due)
+            if structural_counts[due] == 0:
+                structural_counts.pop(due)
+            if structural_week_counts[week_start] == 0:
+                structural_week_counts.pop(week_start)
+
+    for task in movable_tasks:
+        task_id = int(task["id"])
+        objective = current_objective()
+        selected = min(
+            domains[task_id],
+            key=lambda due: candidate_key(task, due, objective),
+        )
+        occurrences = projected[(task_id, selected)]
+        assigned[task_id] = selected
+        assigned_occurrences[task_id] = occurrences
+        apply_task(task, occurrences, 1)
+
+    # A bounded coordinate-descent pass improves the greedy assignment without unbounded preview time.
+    for _ in range(4):
+        improved = False
+        for task in movable_tasks:
+            task_id = int(task["id"])
+            old_due = assigned[task_id]
+            old_occurrences = assigned_occurrences[task_id]
+            apply_task(task, old_occurrences, -1)
+            objective = current_objective()
+            selected = min(
+                domains[task_id],
+                key=lambda due: candidate_key(task, due, objective),
+            )
+            selected_occurrences = projected[(task_id, selected)]
+            if selected != old_due:
+                improved = True
+            assigned[task_id] = selected
+            assigned_occurrences[task_id] = selected_occurrences
+            apply_task(task, selected_occurrences, 1)
+        if not improved:
+            break
+
+    after_metrics = _structural_calendar_metrics(
+        point_loads, task_counts, structural_counts, available_days
+    )
+    return assigned, before_metrics, after_metrics
 
 
 def compute_structurally_balanced_due(
@@ -867,111 +1173,34 @@ def compute_structurally_balanced_due(
     start_mmdd: str,
     end_mmdd: str,
     ref_date: Optional[date] = None,
-    exclude_task_ids: Optional[set[int]] = None,
-    override_dues: Optional[dict[int, date]] = None,
-    score_cutoff: Optional[tuple[float, int]] = None,
 ) -> date:
     today = ref_date or date.today()
-    first_available = next(
-        (today + timedelta(days=offset) for offset in range(366)
-         if is_in_validity_period(start_mmdd, end_mmdd, today + timedelta(days=offset))),
-        None,
-    )
-    if first_available is None:
-        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
-
-    cycle_end = first_available + timedelta(days=days_interval - 1)
-    candidates = [
-        first_available + timedelta(days=offset)
-        for offset in range(days_interval)
-        if is_in_validity_period(start_mmdd, end_mmdd, first_available + timedelta(days=offset))
-    ]
-    if not candidates:
-        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
-
-    month_count = _structural_month_count(days_interval)
     frequency_map = get_frequency_map(conn)
-    rows = conn.execute(
+    fixed_rows = [
+        dict(row)
+        for row in conn.execute(
         "SELECT id, frequency, points, next_due, start_mmdd, end_mmdd FROM tasks WHERE active = 1"
-    ).fetchall()
-    if score_cutoff is None:
-        score_cutoff = _high_score_cutoff([
-            int(row["points"] or 0)
-            for row in rows
-            if (frequency_map.get(row["frequency"]) or 0) >= 28
-        ] + [int(points or 0)])
-
-    day_loads: dict[date, int] = {}
-    month_loads: dict[int, int] = {}
-    week_loads: dict[tuple[int, int], int] = {}
-    weekday_loads: dict[tuple[int, int, int], int] = {}
-    for row in rows:
-        task_id = int(row["id"])
-        if (
-            exclude_task_ids is not None
-            and task_id in exclude_task_ids
-            and (override_dues is None or task_id not in override_dues)
-        ):
-            continue
-        if override_dues is not None and task_id in override_dues:
-            due = override_dues[task_id]
-        else:
-            try:
-                due = date.fromisoformat(str(row["next_due"])[:10])
-            except ValueError:
-                due = today
-        due = max(today, due)
-        task_points = int(row["points"] or 0)
-        task_interval = frequency_map.get(row["frequency"])
-        while due <= cycle_end:
-            if (
-                due >= first_available
-                and is_in_validity_period(row["start_mmdd"] or "01-01", row["end_mmdd"] or "12-31", due)
-            ):
-                bucket = _structural_bucket(due, first_available, days_interval, month_count)
-                if bucket is not None:
-                    month_index, week_index = bucket
-                    day_loads[due] = day_loads.get(due, 0) + task_points
-                    month_loads[month_index] = month_loads.get(month_index, 0) + task_points
-                    week_key = (month_index, week_index)
-                    week_loads[week_key] = week_loads.get(week_key, 0) + task_points
-                    weekday_key = (month_index, week_index, due.weekday())
-                    weekday_loads[weekday_key] = weekday_loads.get(weekday_key, 0) + task_points
-            if not task_interval or task_interval <= 0:
-                break
-            due += timedelta(days=task_interval)
-
-    prefer_saturday = bool(
-        score_cutoff is not None
-        and int(points or 0) > score_cutoff[0]
-        and int(points or 0) >= score_cutoff[1]
+        ).fetchall()
+    ]
+    new_task = {
+        "id": -1,
+        "frequency": frequency,
+        "days_interval": days_interval,
+        "points": points,
+        "start_mmdd": start_mmdd,
+        "end_mmdd": end_mmdd,
+        "next_due": today.isoformat(),
+    }
+    frequency_map[frequency] = days_interval
+    assigned, _, _ = _optimize_structural_schedule(
+        fixed_rows=fixed_rows,
+        movable_rows=[new_task],
+        frequency_map=frequency_map,
+        today=today,
+        horizon_end=today + timedelta(days=365),
+        count_fixed_structural=True,
     )
-
-    def candidate_score(candidate: date) -> tuple[int, int, int, int, int, date]:
-        month_index, week_index = _structural_bucket(
-            candidate, first_available, days_interval, month_count
-        ) or (0, 0)
-        week_key = (month_index, week_index)
-        if month_count == 1:
-            primary_load = week_loads.get(week_key, 0)
-            secondary_load = 0
-        else:
-            primary_load = month_loads.get(month_index, 0)
-            secondary_load = week_loads.get(week_key, 0)
-        saturday_penalty = 0 if not prefer_saturday or candidate.weekday() == 5 else 1
-        weekday_load = weekday_loads.get(
-            (month_index, week_index, candidate.weekday()), 0
-        )
-        return (
-            primary_load,
-            secondary_load,
-            saturday_penalty,
-            weekday_load,
-            day_loads.get(candidate, 0),
-            candidate,
-        )
-
-    return min(candidates, key=candidate_score)
+    return assigned[-1]
 
 
 def compute_initial_balanced_due(
@@ -1322,6 +1551,7 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
 
 def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     today = date.today()
+    timeline_end = today + timedelta(days=365)
     frequency_map = get_frequency_map(conn)
     rows = conn.execute(
         """
@@ -1341,7 +1571,24 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     score_cutoff = _high_score_cutoff([
         int(row["points"] or 0) for row in candidates
     ])
-    override_dues: dict[int, date] = {}
+    movable_rows = [
+        {
+            **dict(row),
+            "days_interval": int(frequency_map[row["frequency"]]),
+        }
+        for row in candidates
+    ]
+    fixed_rows = [
+        dict(row) for row in rows if int(row["id"]) not in candidate_ids
+    ]
+    override_dues, before_metrics, after_metrics = _optimize_structural_schedule(
+        fixed_rows=fixed_rows,
+        movable_rows=movable_rows,
+        frequency_map=frequency_map,
+        today=today,
+        horizon_end=timeline_end,
+        score_cutoff=score_cutoff,
+    )
     changes: list[dict] = []
     schedule: list[dict] = []
 
@@ -1356,19 +1603,7 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         task_id = int(row["id"])
         interval = int(frequency_map[row["frequency"]])
         old_due = parsed_due(row["next_due"])
-        new_due = compute_structurally_balanced_due(
-            conn=conn,
-            frequency=row["frequency"],
-            days_interval=interval,
-            points=int(row["points"] or 0),
-            start_mmdd=row["start_mmdd"] or "01-01",
-            end_mmdd=row["end_mmdd"] or "12-31",
-            ref_date=today,
-            exclude_task_ids=candidate_ids,
-            override_dues=override_dues,
-            score_cutoff=score_cutoff,
-        )
-        override_dues[task_id] = new_due
+        new_due = override_dues[task_id]
         schedule.append({
             "task_id": task_id,
             "title": row["title"],
@@ -1399,12 +1634,16 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         1 for row in rows
         if (frequency_map.get(row["frequency"]) or 0) >= 28 and bool(row["is_constrained"])
     )
-    timeline_end = today + timedelta(days=365)
     timeline: list[dict] = []
-    for row in candidates:
+    for row in rows:
         task_id = int(row["id"])
-        interval = int(frequency_map[row["frequency"]])
-        due = override_dues[task_id]
+        interval = int(frequency_map.get(row["frequency"]) or 0)
+        if interval < 28:
+            continue
+        is_constrained = bool(row["is_constrained"])
+        due = override_dues.get(task_id, parsed_due(row["next_due"]))
+        while due < today:
+            due += timedelta(days=interval)
         old_due = parsed_due(row["next_due"])
         occurrence_index = 0
         while due <= timeline_end:
@@ -1422,7 +1661,8 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
                     "points": int(row["points"] or 0),
                     "date": due.isoformat(),
                     "occurrence": occurrence_index,
-                    "moved": override_dues[task_id] != old_due,
+                    "moved": task_id in override_dues and override_dues[task_id] != old_due,
+                    "is_constrained": is_constrained,
                 })
             due += timedelta(days=interval)
             occurrence_index += 1
@@ -1434,6 +1674,10 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         "constrained_excluded": constrained_count,
         "short_interval_excluded": len(rows) - structural_count,
         "changes_count": len(changes),
+        "metrics": {
+            "before": before_metrics,
+            "after": after_metrics,
+        },
         "changes": changes,
         "schedule": schedule,
         "timeline": timeline,

@@ -466,15 +466,24 @@
     .structural-timeline-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
     .structural-timeline-dot.unchanged { background: var(--accent); }
     .structural-timeline-dot.moved { background: var(--amber); }
+    .structural-timeline-dot.constrained { background: #a78bfa; }
     .structural-weekly-score-key { width: 18px; height: 0; border-top: 2px solid #60a5fa; display: inline-block; }
     .structural-timeline-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 8px; }
     .structural-timeline-wrap svg { display: block; min-width: 760px; max-width: 100%; height: auto; }
-    .structural-timeline-wrap .structural-point { cursor: pointer; transition: opacity 0.15s, r 0.15s; }
-    .structural-timeline-wrap.has-selection .structural-point:not(.is-selected) { opacity: 0.2; }
-    .structural-timeline-wrap .structural-point.is-selected { opacity: 1; stroke: #f8fafc; stroke-width: 2.5; }
-    .structural-timeline-navigation { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 12px; align-items: center; margin: 8px 0 2px; color: var(--muted); font-size: 0.8rem; }
-    .structural-timeline-navigation input[type="range"] { width: 100%; min-height: 24px; accent-color: var(--blue); cursor: ew-resize; }
-    @media (max-width: 640px) { .structural-timeline-navigation { grid-template-columns: 1fr; gap: 4px; } }
+    .structural-timeline-wrap .structural-bar { cursor: pointer; transition: opacity 0.15s; }
+    .structural-timeline-wrap.has-selection .structural-bar:not(.is-selected) { opacity: 0.2; }
+    .structural-timeline-wrap .structural-bar.is-selected { opacity: 1; stroke: #f8fafc; stroke-width: 2.5; }
+    .structural-timeline-navigation { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 12px; align-items: center; margin: 0 0 8px; padding: 8px 4px 2px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8rem; }
+    .structural-timeline-navigation input[type="range"] { appearance: none; width: 100%; height: 20px; margin: 0; padding: 0; background: transparent; cursor: ew-resize; touch-action: pan-x; }
+    .structural-timeline-navigation input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: var(--border); }
+    .structural-timeline-navigation input[type="range"]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--border); }
+    .structural-timeline-navigation input[type="range"]::-webkit-slider-thumb { appearance: none; width: 20px; height: 16px; margin-top: -4px; border: 2px solid var(--bg); border-radius: 8px; background: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+    .structural-timeline-navigation input[type="range"]::-moz-range-thumb { width: 20px; height: 16px; border: 2px solid var(--bg); border-radius: 8px; background: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+    .structural-timeline-navigation input[type="range"]:disabled { cursor: default; opacity: 0.5; }
+    @media (max-width: 640px) {
+      .structural-timeline-navigation { grid-template-columns: 1fr auto; gap: 4px 8px; }
+      .structural-timeline-navigation input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+    }
     .structural-schedule-row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
     .structural-schedule-row.is-selected { background: rgba(59, 130, 246, 0.18); box-shadow: inset 3px 0 var(--blue); }
     @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -949,26 +958,26 @@
           </div>
         </h2>
         <p class="item-meta" style="margin-top:0;">
-          Mensuel : répartition sur 4 semaines puis les jours. Trimestriel et plus : répartition sur les mois, puis 4 semaines par mois et les jours.
-          Les scores du quartile supérieur sont privilégiés le samedi. Les périodes d'activité et tâches contraintes sont respectées.
-          Ce lissage structurel repart de la prochaine période et n'utilise ni fenêtres glissantes ni tolérances;
-          gardez le lisseur ci-dessus pour les ajustements à court terme et les retards.
+          Optimisation globale des occurrences projetées sur 365 jours pour réduire les semaines et jours disponibles sans tâche, puis équilibrer les points quotidiens.
+          Priorité ensuite à maintenir le dimanche sous 60 pts si les tâches fixes le permettent; les gros scores gardent une préférence pour le samedi.
+          Les périodes d'activité et tâches contraintes sont respectées. Le lisseur ci-dessus reste dédié aux ajustements à court terme et aux retards.
         </p>
         <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
         <p id="structuralRebalanceFilterStatus" class="item-meta" style="margin-top:0;"></p>
         <div class="structural-timeline-legend">
           <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
+          <span><i class="structural-timeline-dot constrained"></i>Tâche contrainte (date fixe)</span>
           <span><i class="structural-weekly-score-key"></i>Points de base projetés par semaine (hors bonus)</span>
-          <span>Projection annuelle navigable par fenêtres de 90 jours • lignes pointillées = semaines • survolez un point pour ses détails, cliquez pour isoler la tâche.</span>
+          <span>Projection annuelle par fenêtres de 90 jours • barres empilées proportionnelles aux points des échéances • lignes pointillées = semaines • cliquez sur une barre pour isoler la tâche.</span>
         </div>
+        <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
         <div class="structural-timeline-navigation">
           <label for="structuralTimelineSlider">Parcourir l'année</label>
           <input id="structuralTimelineSlider" type="range" min="0" max="0" step="1" value="0" oninput="moveStructuralTimeline()" aria-label="Parcourir la frise annuelle" disabled />
           <span id="structuralTimelineWindowLabel">Fenêtre de 90 jours</span>
         </div>
-        <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
-        <p class="item-meta" style="margin-top:8px;">Échéances proposées — cliquez sur une tâche pour mettre en évidence toutes ses occurrences dans la frise.</p>
+        <p class="item-meta" style="margin-top:8px;">Échéances proposées — cliquez sur une barre pour mettre en évidence toutes les occurrences de la tâche.</p>
         <div id="structuralRebalanceChanges" class="rebalance-changes"></div>
       </div>
 
@@ -2074,7 +2083,7 @@
     const select = document.getElementById('structuralFrequencyFilter');
     const previousValue = select.value;
     const frequencies = new Map();
-    (plan.schedule || []).forEach(item => {
+    [...(plan.schedule || []), ...(plan.timeline || [])].forEach(item => {
       if (!frequencies.has(item.frequency)) frequencies.set(item.frequency, item.days_interval || 0);
     });
     const ordered = [...frequencies.entries()].sort((a, b) => (a[1] - b[1]) || a[0].localeCompare(b[0], 'fr'));
@@ -2095,7 +2104,7 @@
       (!selectedFrequency || item.frequency === selectedFrequency)
     ).length;
     document.getElementById('structuralRebalanceFilterStatus').textContent =
-      `Affichage : ${selectedFrequency || 'toutes les fréquences'} — ${schedule.length} tâche(s), ${occurrenceCount} échéance(s) dans la fenêtre.`;
+      `Affichage : ${selectedFrequency || 'toutes les fréquences'} — ${schedule.length} tâche(s) rééquilibrable(s), ${occurrenceCount} échéance(s) dans la fenêtre.`;
   }
 
   function filterStructuralRebalanceByFrequency() {
@@ -2106,6 +2115,9 @@
         .filter(item => !selectedFrequency || item.frequency === selectedFrequency)
         .map(item => String(item.task_id))
     );
+    (structuralRebalancePlan.timeline || [])
+      .filter(item => !selectedFrequency || item.frequency === selectedFrequency)
+      .forEach(item => visibleTaskIds.add(String(item.task_id)));
     if (selectedStructuralTaskId !== null && !visibleTaskIds.has(String(selectedStructuralTaskId))) {
       selectedStructuralTaskId = null;
     }
@@ -2130,18 +2142,11 @@
     const startDate = range.startDate, endDate = range.endDate;
     const startDay = range.windowStart, endDay = Math.max(startDay + 1, range.windowEnd);
     const visibleOccurrences = occurrences.filter(item => item.date >= startDate && item.date <= endDate);
-    const groupsByFrequency = new Map();
-    visibleOccurrences.forEach(item => {
-      if (!groupsByFrequency.has(item.frequency)) {
-        groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
-      }
-      groupsByFrequency.get(item.frequency).items.push(item);
-    });
-    const groups = [...groupsByFrequency.entries()]
-      .sort((a, b) => (a[1].interval - b[1].interval) || a[0].localeCompare(b[0], 'fr'));
-    const width = 1180, left = 165, right = 22, top = 36, scorePlotHeight = 82, laneTop = top + 122, laneHeight = 58, bottom = 38;
+    const width = 1180, left = 64, right = 22, top = 36, scorePlotHeight = 82;
+    const dailyTop = top + 122, dailyPlotHeight = 148, bottom = 38;
     const plotWidth = width - left - right;
-    const height = laneTop + groups.length * laneHeight + bottom;
+    const baselineY = dailyTop + dailyPlotHeight;
+    const height = baselineY + bottom;
     const xForDay = day => left + (Math.max(startDay, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
     const axisEnd = new Date(`${endDate}T12:00:00`);
     const monthTicks = [];
@@ -2189,6 +2194,40 @@
       const y = yForWeeklyPoints(points);
       return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#334155" stroke-dasharray="3 4"/><text x="${left - 8}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${points}</text>`;
     }).join('');
+    const dailyGroups = new Map();
+    const dailyTotals = new Map();
+    visibleOccurrences.forEach(item => {
+      if (!dailyGroups.has(item.date)) dailyGroups.set(item.date, []);
+      dailyGroups.get(item.date).push(item);
+      dailyTotals.set(item.date, (dailyTotals.get(item.date) || 0) + Number(item.points || 0));
+    });
+    const maxDailyPoints = Math.max(1, ...dailyTotals.values());
+    const yForDailyPoints = points => baselineY - (points / maxDailyPoints) * dailyPlotHeight;
+    const dailyGrid = [...new Set([0, Math.round(maxDailyPoints / 2), maxDailyPoints])].map(points => {
+      const y = yForDailyPoints(points);
+      return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#334155" stroke-dasharray="3 4"/><text x="${left - 8}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${points}</text>`;
+    }).join('');
+    const daySlotWidth = plotWidth / (endDay - startDay + 1);
+    const barWidth = Math.max(2, Math.min(14, daySlotWidth * 0.72));
+    const dailyBars = [...dailyGroups.entries()].map(([isoDate, items]) => {
+      const x = xForDay(structuralDayNumber(isoDate)) - barWidth / 2;
+      let segmentBottom = baselineY;
+      const segments = [...items]
+        .sort((a, b) => Number(a.points || 0) - Number(b.points || 0) || a.title.localeCompare(b.title, 'fr'))
+        .map(item => {
+          const points = Number(item.points || 0);
+          const segmentHeight = points > 0 ? Math.max(1, (points / maxDailyPoints) * dailyPlotHeight) : 1;
+          const y = segmentBottom - segmentHeight;
+          segmentBottom = y;
+          const color = item.is_constrained ? '#a78bfa' : item.moved ? '#f59e0b' : '#10b981';
+          const state = item.is_constrained
+            ? ' — tâche contrainte, date fixe'
+            : item.moved ? ' — échéance déplacée par l’aperçu' : ' — échéance inchangée';
+          const description = `${item.title} — ${item.zone} — ${item.frequency} — ${item.date} — ${points} pts${state}`;
+          return `<rect class="structural-bar" data-structural-task-id="${item.task_id}" x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="1.5" fill="${color}" stroke="#0f172a" stroke-width="0.8" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></rect>`;
+        }).join('');
+      return segments;
+    }).join('');
     const scoreLinePoints = weeklySeries.map(week =>
       `${xForDay(week.weekStart + 3.5)},${yForWeeklyPoints(week.points)}`
     ).join(' ');
@@ -2201,46 +2240,32 @@
     }).join('');
     const weeklyScoreCurve = `<polyline points="${scoreLinePoints}" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><title>Total des scores de base projetés par semaine, hors bonus</title></polyline>${scoreMarkers}`;
 
-    const lanes = groups.map(([frequency, group], groupIndex) => {
-      const centerY = laneTop + groupIndex * laneHeight + laneHeight / 2;
-      const sorted = [...group.items].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'fr'));
-      const sameDateCounts = new Map();
-      const dots = sorted.map(item => {
-        const x = xForDay(structuralDayNumber(item.date));
-        const index = sameDateCounts.get(item.date) || 0;
-        sameDateCounts.set(item.date, index + 1);
-        const offset = ((index % 5) - 2) * 7;
-        const y = centerY + offset;
-        const color = item.moved ? '#f59e0b' : '#10b981';
-        const description = `${item.title} — ${item.zone} — ${frequency} — ${item.date} — ${item.points} pts${item.moved ? ' — tâche rééquilibrée' : ''}`;
-        return `<circle class="structural-point" data-structural-task-id="${item.task_id}" cx="${x}" cy="${y}" r="5" fill="${color}" stroke="#0f172a" stroke-width="1.5" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></circle>`;
-      }).join('');
-      const y = laneTop + groupIndex * laneHeight;
-      return `<line x1="${left}" y1="${y + laneHeight}" x2="${width - right}" y2="${y + laneHeight}" stroke="#334155"/><text x="${left - 12}" y="${centerY + 4}" text-anchor="end" fill="#cbd5e1" font-size="12">${escapeHtml(frequency)} (${sorted.length})</text>${dots}`;
-    }).join('');
-    const emptyWindow = groups.length ? '' : `<text x="${left}" y="${laneTop + 20}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
+    const emptyWindow = visibleOccurrences.length ? '' : `<text x="${left}" y="${dailyTop + 20}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
     const startX = xForDay(startDay);
     const endX = xForDay(endDay);
     wrap.innerHTML = `
-      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Frise des occurrences prévues par fréquence, de ${startDate} à ${endDate}">
+      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Barres empilées des échéances et total hebdomadaire des points, de ${startDate} à ${endDate}">
         <line x1="${left}" y1="${top - 4}" x2="${width - right}" y2="${top - 4}" stroke="#64748b"/>
         ${weekTicks.join('')}
         ${monthTicks.join('')}
         ${scoreGrid}
         <text x="${left}" y="${scoreTop - 3}" fill="#93c5fd" font-size="10">Score hebdomadaire (pts de base)</text>
         ${weeklyScoreCurve}
+        ${dailyGrid}
+        <text x="${left}" y="${dailyTop - 10}" fill="#cbd5e1" font-size="10">Échéances par jour — hauteur totale proportionnelle aux points</text>
+        <line x1="${left}" y1="${baselineY}" x2="${width - right}" y2="${baselineY}" stroke="#94a3b8"/>
+        ${dailyBars}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
         ${emptyWindow}
-        ${lanes}
       </svg>
     `;
-    wrap.querySelectorAll('.structural-point[data-structural-task-id]').forEach(point => {
-      point.addEventListener('click', () => selectStructuralTask(point.dataset.structuralTaskId));
-      point.addEventListener('keydown', event => {
+    wrap.querySelectorAll('.structural-bar[data-structural-task-id]').forEach(bar => {
+      bar.addEventListener('click', () => selectStructuralTask(bar.dataset.structuralTaskId));
+      bar.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          selectStructuralTask(point.dataset.structuralTaskId);
+          selectStructuralTask(bar.dataset.structuralTaskId);
         }
       });
     });
@@ -2334,6 +2359,11 @@
         <div class="rebalance-metric">Déplacements proposés : <strong>${plan.changes_count}</strong></div>
         <div class="rebalance-metric">Fixes (contraintes) : <strong>${plan.constrained_excluded}</strong></div>
         <div class="rebalance-metric">Fréquences plus courtes : <strong>${plan.short_interval_excluded}</strong></div>
+        <div class="rebalance-metric">Jours disponibles sans tâche structurelle : <strong>${plan.metrics?.before?.empty_days ?? 0} → ${plan.metrics?.after?.empty_days ?? 0}</strong></div>
+        <div class="rebalance-metric">Semaines disponibles sans tâche structurelle : <strong>${plan.metrics?.before?.empty_weeks ?? 0} → ${plan.metrics?.after?.empty_weeks ?? 0}</strong></div>
+        <div class="rebalance-metric">Pic journalier : <strong>${plan.metrics?.before?.peak_points ?? 0} → ${plan.metrics?.after?.peak_points ?? 0} pts</strong></div>
+        <div class="rebalance-metric">Pic du dimanche (cible ≤ 60 pts) : <strong>${plan.metrics?.before?.max_sunday_points ?? 0} → ${plan.metrics?.after?.max_sunday_points ?? 0} pts</strong></div>
+        <div class="rebalance-metric">Excès dominical au-dessus de 60 pts : <strong>${plan.metrics?.before?.sunday_overflow_points ?? 0} → ${plan.metrics?.after?.sunday_overflow_points ?? 0} pts</strong></div>
       `;
       const selectedFrequency = getStructuralFrequencyFilter();
       const taskIds = new Set((plan.schedule || [])
