@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.25"
+APP_VERSION = "20.1.26"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1884,7 +1884,12 @@ def is_in_frequency_period(next_due_str: str, frequency: str, freq_map: dict[str
         return True
 
 
-def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, ref_date: date) -> dict:
+def compute_potential_breakdown_for_date(
+    conn: sqlite3.Connection,
+    period: str,
+    ref_date: date,
+    due_overrides: Optional[dict[int, str]] = None,
+) -> dict:
     if period == "week":
         period_start_date = ref_date - timedelta(days=ref_date.weekday())
         period_end_date = period_start_date + timedelta(days=6)
@@ -1986,7 +1991,8 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     for r in rows:
         freq_name = r["frequency"] or "Ponctuel"
         interval = freq_map.get(freq_name)
-        projected_dates = projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"])
+        next_due = (due_overrides or {}).get(int(r["id"]), r["next_due"])
+        projected_dates = projected_due_dates(next_due, interval, r["start_mmdd"], r["end_mmdd"])
         actual_dates = sorted(
             due_date for due_date in actual_dates_by_task.get(int(r["id"]), set())
             if is_in_validity_period(r["start_mmdd"], r["end_mmdd"], due_date)
@@ -2060,8 +2066,17 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     }
 
 
-def compute_month_targets_for_date(conn: sqlite3.Connection, ref_date: date) -> list[dict]:
-    breakdown = compute_potential_breakdown_for_date(conn, "month", ref_date)
+def compute_month_targets_for_date(
+    conn: sqlite3.Connection,
+    ref_date: date,
+    due_overrides: Optional[dict[int, str]] = None,
+) -> list[dict]:
+    breakdown = compute_potential_breakdown_for_date(
+        conn,
+        "month",
+        ref_date,
+        due_overrides=due_overrides,
+    )
     potential = breakdown["potential_points"]
     rewards, _ = get_scheduled_rewards(conn, "month", ref_date.strftime("%Y-%m"))
     return [
@@ -3202,20 +3217,39 @@ def monthly_history(months_back: int = Query(default=6, ge=1, le=24), months_ahe
     snaps_by_ym: dict[str, list[dict]] = {}
     for sr in snap_rows:
         snaps_by_ym.setdefault(sr["month_key"], []).append(dict(sr))
+    due_overrides: Optional[dict[int, str]] = None
+    if months_ahead:
+        structural_plan = compute_structural_rebalance_plan(conn)
+        due_overrides = {
+            int(item["task_id"]): item["new_due"]
+            for item in structural_plan["schedule"]
+        }
     series = []
     for offset in range(-months_back, months_ahead + 1):
         y, m = shift_ym(today.year, today.month, offset)
         ym = f"{y:04d}-{m:02d}"
         end_dt = month_end_date(y, m)
-        potential = compute_potential_breakdown_for_date(conn, "month", end_dt)["potential_points"]
         kind = "past" if ym < current_ym else ("current" if ym == current_ym else "future")
+        month_due_overrides = due_overrides if kind == "future" else None
+        breakdown = compute_potential_breakdown_for_date(
+            conn,
+            "month",
+            end_dt,
+            due_overrides=month_due_overrides,
+        )
+        potential = breakdown["potential_points"]
         if ym <= current_ym and ym in snaps_by_ym:
             targets, snapshot_source = snaps_by_ym[ym], "snapshot"
             snap_pot = max((int(t["potential_points"]) for t in targets), default=potential)
         else:
-            targets, snapshot_source, snap_pot = compute_month_targets_for_date(conn, end_dt), ("live" if kind == "current" else "projection"), potential
+            targets = compute_month_targets_for_date(
+                conn,
+                end_dt,
+                due_overrides=month_due_overrides,
+            )
+            snapshot_source, snap_pot = ("live" if kind == "current" else "projection"), potential
         by_member = {str(mem["id"]): int(scores_by_ym.get(ym, {}).get(mem["id"], 0)) for mem in members}
-        series.append({"month": ym, "kind": kind, "total": sum(by_member.values()), "by_member": by_member, "potential_points": snap_pot, "projected_total": potential if kind == "future" else None, "targets": targets, "snapshot_source": snapshot_source})
+        series.append({"month": ym, "kind": kind, "total": sum(by_member.values()), "by_member": by_member, "potential_points": snap_pot, "projected_total": breakdown["base_points"] if kind == "future" else None, "targets": targets, "snapshot_source": snapshot_source})
     conn.close()
     return {"members": members, "current_month": current_ym, "child_bonus_potential_percent": pct_bonus, "series": series}
 

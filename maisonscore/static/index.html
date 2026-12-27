@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.25</title>
+  <title>MaisonScore v20.1.26</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -882,7 +882,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.25</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.26</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1838,7 +1838,7 @@
     const legendEl = document.getElementById('monthlyChartLegend'), wrapEl = document.getElementById('monthlyChartWrap');
     const series = historyData.series || [], members = historyData.members || [];
     if (!series.length) { legendEl.innerHTML = ''; wrapEl.innerHTML = '<p class="item-meta">Aucune donnée mensuelle disponible.</p>'; return; }
-    legendEl.innerHTML = members.map(m => `<span class="legend-item"><span class="legend-dot" style="background:${escapeHtml(m.color || '#10b981')}"></span>${escapeHtml(m.name)}</span>`).join('') + `<span class="legend-item"><span class="legend-ghost"></span>Potentiel projeté (mois futurs)</span><span class="legend-item"><span class="legend-dash"></span>Objectifs challenges</span>`;
+    legendEl.innerHTML = members.map(m => `<span class="legend-item"><span class="legend-dot" style="background:${escapeHtml(m.color || '#10b981')}"></span>${escapeHtml(m.name)}</span>`).join('') + `<span class="legend-item"><span class="legend-ghost"></span>Charge lissée projetée, hors bonus (mois futurs)</span><span class="legend-item"><span class="legend-dash"></span>Objectifs challenges</span>`;
     const colW = 54, gap = 14, padL = 46, padR = 18, padT = 26, padB = 58, plotH = 220;
     const width = padL + padR + series.length * (colW + gap) - gap, height = padT + padB + plotH;
     const maxVal = Math.max(100, ...series.map(s => Math.max(Number(s.total || 0), Number(s.projected_total || 0), Number(s.potential_points || 0), ...(s.targets || []).map(t => Number(t.target_points || 0)))));
@@ -1855,14 +1855,14 @@
           stackSvg += `<rect x="${x}" y="${topY}" width="${colW}" height="${Math.max(1, h)}" rx="2" fill="${escapeHtml(m.color || '#10b981')}"><title>${escapeHtml(s.month)} — ${escapeHtml(m.name)}: ${pts} pts</title></rect>`;
         }
       } else {
-        const proj = Number(s.projected_total || s.potential_points || 0), h = (proj / maxVal) * plotH; topY = yFor(proj);
-        stackSvg = `<rect x="${x}" y="${topY}" width="${colW}" height="${Math.max(2, h)}" rx="4" fill="rgba(148,163,184,0.14)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3"><title>${escapeHtml(s.month)} — Potentiel projeté: ${proj} pts</title></rect>`;
+        const proj = Number(s.projected_total ?? s.potential_points ?? 0), h = (proj / maxVal) * plotH; topY = yFor(proj);
+        stackSvg = `<rect x="${x}" y="${topY}" width="${colW}" height="${Math.max(2, h)}" rx="4" fill="rgba(148,163,184,0.14)" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 3"><title>${escapeHtml(s.month)} — Charge lissée projetée (hors bonus): ${proj} pts</title></rect>`;
       }
       const targetMarkers = (s.targets || []).map(t => {
         const ty = yFor(Number(t.target_points || 0)), color = isFuture ? '#cbd5e1' : '#f59e0b';
         return `<g><line x1="${x - 3}" y1="${ty}" x2="${x + colW + 3}" y2="${ty}" stroke="${color}" stroke-width="2" stroke-dasharray="4 2" /><circle cx="${x + colW / 2}" cy="${ty}" r="3.2" fill="${color}" /><title>${escapeHtml(s.month)} — ${escapeHtml(t.label)} (${t.target_percent}%): ${t.target_points} pts</title></g>`;
       }).join('');
-      const labelColor = isCurrent ? '#10b981' : (isFuture ? '#64748b' : '#cbd5e1'), topLabel = isFuture ? `${s.projected_total || s.potential_points}` : (s.total > 0 ? `${s.total}` : '');
+      const labelColor = isCurrent ? '#10b981' : (isFuture ? '#64748b' : '#cbd5e1'), topLabel = isFuture ? `${s.projected_total ?? s.potential_points ?? 0}` : (s.total > 0 ? `${s.total}` : '');
       const topText = topLabel ? `<text x="${x + colW / 2}" y="${Math.max(12, topY - 6)}" text-anchor="middle" fill="${isFuture ? '#94a3b8' : '#f8fafc'}" font-size="10" font-weight="700">${topLabel}</text>` : '';
       const subTag = isCurrent ? 'Actuel' : (s.snapshot_source === 'snapshot' ? 'Figé' : (isFuture ? 'Proj.' : ''));
       return `${bgRect}${stackSvg}${targetMarkers}${topText}<text x="${x + colW / 2}" y="${padT + plotH + 16}" text-anchor="middle" fill="${labelColor}" font-size="10" font-weight="${isCurrent ? '800' : '600'}">${escapeHtml(s.month)}</text><text x="${x + colW / 2}" y="${padT + plotH + 30}" text-anchor="middle" fill="#64748b" font-size="9">${escapeHtml(subTag)}</text>`;
