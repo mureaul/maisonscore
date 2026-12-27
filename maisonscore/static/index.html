@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.15</title>
+  <title>MaisonScore v20.1.16</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -869,7 +869,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.15</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.16</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -937,6 +937,9 @@
         <h2>
           <span class="card-title-left">Répartition structurelle du planning <span class="badge admin">Admin</span></span>
           <div class="card-toolbar" style="flex:0 1 auto;">
+            <select id="structuralFrequencyFilter" onchange="filterStructuralRebalanceByFrequency()" aria-label="Filtrer par fréquence" style="min-height:32px;height:32px;font-size:0.8rem;">
+              <option value="">Toutes les fréquences</option>
+            </select>
             <button type="button" class="secondary" onclick="loadStructuralRebalancePreview()">Prévisualiser</button>
             <button type="button" class="primary" id="applyStructuralRebalanceBtn" onclick="applyStructuralRebalance()" disabled>Répartir le planning</button>
           </div>
@@ -948,6 +951,7 @@
           gardez le lisseur ci-dessus pour les ajustements à court terme et les retards.
         </p>
         <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
+        <p id="structuralRebalanceFilterStatus" class="item-meta" style="margin-top:0;"></p>
         <div class="structural-timeline-legend">
           <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
@@ -2003,9 +2007,57 @@
   }
 
   let structuralRebalancePlan = null, selectedStructuralTaskId = null;
+  function getStructuralFrequencyFilter() {
+    return document.getElementById('structuralFrequencyFilter')?.value || '';
+  }
+
+  function renderStructuralFrequencyFilter(plan) {
+    const select = document.getElementById('structuralFrequencyFilter');
+    const previousValue = select.value;
+    const frequencies = new Map();
+    (plan.schedule || []).forEach(item => {
+      if (!frequencies.has(item.frequency)) frequencies.set(item.frequency, item.days_interval || 0);
+    });
+    const ordered = [...frequencies.entries()].sort((a, b) => (a[1] - b[1]) || a[0].localeCompare(b[0], 'fr'));
+    select.innerHTML = '<option value="">Toutes les fréquences</option>' +
+      ordered.map(([frequency]) => `<option value="${escapeHtml(frequency)}">${escapeHtml(frequency)}</option>`).join('');
+    select.value = ordered.some(([frequency]) => frequency === previousValue) ? previousValue : '';
+  }
+
+  function renderStructuralFilterStatus(plan) {
+    const selectedFrequency = getStructuralFrequencyFilter();
+    const schedule = (plan.schedule || []).filter(item =>
+      !selectedFrequency || item.frequency === selectedFrequency
+    );
+    const occurrenceCount = (plan.timeline || []).filter(item =>
+      !selectedFrequency || item.frequency === selectedFrequency
+    ).length;
+    document.getElementById('structuralRebalanceFilterStatus').textContent =
+      `Affichage : ${selectedFrequency || 'toutes les fréquences'} — ${schedule.length} tâche(s), ${occurrenceCount} échéance(s) projetée(s) sur 365 jours.`;
+  }
+
+  function filterStructuralRebalanceByFrequency() {
+    if (!structuralRebalancePlan) return;
+    const selectedFrequency = getStructuralFrequencyFilter();
+    const visibleTaskIds = new Set(
+      (structuralRebalancePlan.schedule || [])
+        .filter(item => !selectedFrequency || item.frequency === selectedFrequency)
+        .map(item => String(item.task_id))
+    );
+    if (selectedStructuralTaskId !== null && !visibleTaskIds.has(String(selectedStructuralTaskId))) {
+      selectedStructuralTaskId = null;
+    }
+    renderStructuralFilterStatus(structuralRebalancePlan);
+    renderStructuralRebalanceTimeline(structuralRebalancePlan);
+    renderStructuralScheduleList(structuralRebalancePlan);
+  }
+
   function renderStructuralRebalanceTimeline(plan) {
     const wrap = document.getElementById('structuralRebalanceTimeline');
-    const occurrences = (plan.timeline || []).filter(item => item.date);
+    const selectedFrequency = getStructuralFrequencyFilter();
+    const occurrences = (plan.timeline || []).filter(item =>
+      item.date && (!selectedFrequency || item.frequency === selectedFrequency)
+    );
     if (!occurrences.length) {
       wrap.innerHTML = '<p class="item-meta">Aucune échéance structurelle à représenter.</p>';
       wrap.classList.remove('has-selection');
@@ -2110,11 +2162,14 @@
 
   function renderStructuralScheduleList(plan) {
     const changesList = document.getElementById('structuralRebalanceChanges');
-    const schedule = [...(plan.schedule || [])].sort((a, b) =>
+    const selectedFrequency = getStructuralFrequencyFilter();
+    const schedule = [...(plan.schedule || [])]
+      .filter(item => !selectedFrequency || item.frequency === selectedFrequency)
+      .sort((a, b) =>
       a.new_due.localeCompare(b.new_due) || a.frequency.localeCompare(b.frequency, 'fr') || a.title.localeCompare(b.title, 'fr')
     );
     if (!schedule.length) {
-      changesList.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche structurelle éligible.</span></div>';
+      changesList.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche structurelle éligible pour cette fréquence.</span></div>';
       return;
     }
     changesList.innerHTML = schedule.map(item => `
@@ -2144,23 +2199,31 @@
     try {
       structuralRebalancePlan = await api('/api/planner/structural-rebalance/preview');
       const plan = structuralRebalancePlan;
+      renderStructuralFrequencyFilter(plan);
       summary.innerHTML = `
         <div class="rebalance-metric">Tâches concernées : <strong>${plan.eligible_count}</strong></div>
         <div class="rebalance-metric">Déplacements proposés : <strong>${plan.changes_count}</strong></div>
         <div class="rebalance-metric">Fixes (contraintes) : <strong>${plan.constrained_excluded}</strong></div>
         <div class="rebalance-metric">Fréquences plus courtes : <strong>${plan.short_interval_excluded}</strong></div>
       `;
-      const taskIds = new Set((plan.schedule || []).map(item => String(item.task_id)));
+      const selectedFrequency = getStructuralFrequencyFilter();
+      const taskIds = new Set((plan.schedule || [])
+        .filter(item => !selectedFrequency || item.frequency === selectedFrequency)
+        .map(item => String(item.task_id)));
       if (selectedStructuralTaskId !== null && !taskIds.has(String(selectedStructuralTaskId))) {
         selectedStructuralTaskId = null;
       }
+      renderStructuralFilterStatus(plan);
       renderStructuralRebalanceTimeline(plan);
       renderStructuralScheduleList(plan);
       button.disabled = !(plan.changes_count > 0);
     } catch (e) {
       structuralRebalancePlan = null;
       selectedStructuralTaskId = null;
+      document.getElementById('structuralFrequencyFilter').innerHTML = '<option value="">Toutes les fréquences</option>';
+      document.getElementById('structuralFrequencyFilter').value = '';
       summary.innerHTML = `<span class="item-meta">${escapeHtml(e.message)}</span>`;
+      document.getElementById('structuralRebalanceFilterStatus').textContent = '';
       const timeline = document.getElementById('structuralRebalanceTimeline');
       timeline.innerHTML = '';
       timeline.classList.remove('has-selection');
