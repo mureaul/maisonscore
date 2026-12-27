@@ -969,7 +969,7 @@
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
           <span><i class="structural-timeline-dot constrained"></i>Tâche contrainte (date fixe)</span>
           <span><i class="structural-weekly-score-key"></i>Points de base projetés par semaine (hors bonus)</span>
-          <span>Projection annuelle par fenêtres de 90 jours • barres empilées proportionnelles aux points des échéances • lignes pointillées = semaines • cliquez sur une barre pour isoler la tâche.</span>
+          <span>Projection annuelle par fenêtres de 90 jours • graphiques empilés séparés par fréquence • hauteur minimale de 5 px pour les petits scores • survolez pour le détail, cliquez pour isoler la tâche.</span>
         </div>
         <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
         <div class="structural-timeline-navigation">
@@ -2142,11 +2142,60 @@
     const startDate = range.startDate, endDate = range.endDate;
     const startDay = range.windowStart, endDay = Math.max(startDay + 1, range.windowEnd);
     const visibleOccurrences = occurrences.filter(item => item.date >= startDate && item.date <= endDate);
+    const groupsByFrequency = new Map();
+    visibleOccurrences.forEach(item => {
+      if (!groupsByFrequency.has(item.frequency)) {
+        groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
+      }
+      groupsByFrequency.get(item.frequency).items.push(item);
+    });
+    const groups = [...groupsByFrequency.entries()]
+      .sort((a, b) => (a[1].interval - b[1].interval) || a[0].localeCompare(b[0], 'fr'));
     const width = 1180, left = 64, right = 22, top = 36, scorePlotHeight = 82;
-    const dailyTop = top + 122, dailyPlotHeight = 148, bottom = 38;
+    const frequencyTop = top + 122, frequencyPlotHeight = 88, frequencyHeaderHeight = 22;
+    const frequencyBottom = 18, frequencyGap = 12, minimumBarHeight = 5, bottom = 38;
     const plotWidth = width - left - right;
-    const baselineY = dailyTop + dailyPlotHeight;
-    const height = baselineY + bottom;
+    const frequencyPanels = groups.map(([frequency, group]) => {
+      const byDate = new Map();
+      const dailyTotals = new Map();
+      group.items.forEach(item => {
+        if (!byDate.has(item.date)) byDate.set(item.date, []);
+        byDate.get(item.date).push(item);
+        dailyTotals.set(item.date, (dailyTotals.get(item.date) || 0) + Number(item.points || 0));
+      });
+      const maxDailyPoints = Math.max(0, ...dailyTotals.values());
+      const scaleMax = Math.max(1, maxDailyPoints);
+      const dailyStacks = [...byDate.entries()].map(([date, items]) => {
+        const sortedItems = [...items].sort(
+          (a, b) => Number(a.points || 0) - Number(b.points || 0) || a.title.localeCompare(b.title, 'fr')
+        );
+        const segments = sortedItems.map(item => ({
+          item,
+          height: Math.max(
+            minimumBarHeight,
+            (Number(item.points || 0) / scaleMax) * frequencyPlotHeight
+          ),
+        }));
+        return { date, segments, height: segments.reduce((sum, segment) => sum + segment.height, 0) };
+      });
+      const plotHeight = Math.max(
+        frequencyPlotHeight,
+        ...dailyStacks.map(stack => stack.height)
+      );
+      return {
+        frequency,
+        items: group.items,
+        maxDailyPoints,
+        dailyStacks,
+        plotHeight,
+        panelHeight: frequencyHeaderHeight + plotHeight + frequencyBottom,
+      };
+    });
+    const frequencyAreaHeight = frequencyPanels.length
+      ? frequencyPanels.reduce((sum, panel) => sum + panel.panelHeight, 0) +
+        frequencyGap * (frequencyPanels.length - 1)
+      : 76;
+    const height = frequencyTop + frequencyAreaHeight + bottom;
     const xForDay = day => left + (Math.max(startDay, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
     const axisEnd = new Date(`${endDate}T12:00:00`);
     const monthTicks = [];
@@ -2194,29 +2243,18 @@
       const y = yForWeeklyPoints(points);
       return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#334155" stroke-dasharray="3 4"/><text x="${left - 8}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${points}</text>`;
     }).join('');
-    const dailyGroups = new Map();
-    const dailyTotals = new Map();
-    visibleOccurrences.forEach(item => {
-      if (!dailyGroups.has(item.date)) dailyGroups.set(item.date, []);
-      dailyGroups.get(item.date).push(item);
-      dailyTotals.set(item.date, (dailyTotals.get(item.date) || 0) + Number(item.points || 0));
-    });
-    const maxDailyPoints = Math.max(1, ...dailyTotals.values());
-    const yForDailyPoints = points => baselineY - (points / maxDailyPoints) * dailyPlotHeight;
-    const dailyGrid = [...new Set([0, Math.round(maxDailyPoints / 2), maxDailyPoints])].map(points => {
-      const y = yForDailyPoints(points);
-      return `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#334155" stroke-dasharray="3 4"/><text x="${left - 8}" y="${y + 3}" text-anchor="end" fill="#94a3b8" font-size="9">${points}</text>`;
-    }).join('');
     const daySlotWidth = plotWidth / (endDay - startDay + 1);
     const barWidth = Math.max(2, Math.min(14, daySlotWidth * 0.72));
-    const dailyBars = [...dailyGroups.entries()].map(([isoDate, items]) => {
-      const x = xForDay(structuralDayNumber(isoDate)) - barWidth / 2;
-      let segmentBottom = baselineY;
-      const segments = [...items]
-        .sort((a, b) => Number(a.points || 0) - Number(b.points || 0) || a.title.localeCompare(b.title, 'fr'))
-        .map(item => {
+    let panelY = frequencyTop;
+    const frequencyCharts = frequencyPanels.map(panel => {
+      const labelY = panelY + 14;
+      const plotTop = panelY + frequencyHeaderHeight;
+      const baselineY = plotTop + panel.plotHeight;
+      const bars = panel.dailyStacks.map(stack => {
+        const x = xForDay(structuralDayNumber(stack.date)) - barWidth / 2;
+        let segmentBottom = baselineY;
+        return stack.segments.map(({ item, height: segmentHeight }) => {
           const points = Number(item.points || 0);
-          const segmentHeight = points > 0 ? Math.max(1, (points / maxDailyPoints) * dailyPlotHeight) : 1;
           const y = segmentBottom - segmentHeight;
           segmentBottom = y;
           const color = item.is_constrained ? '#a78bfa' : item.moved ? '#f59e0b' : '#10b981';
@@ -2226,7 +2264,10 @@
           const description = `${item.title} — ${item.zone} — ${item.frequency} — ${item.date} — ${points} pts${state}`;
           return `<rect class="structural-bar" data-structural-task-id="${item.task_id}" x="${x}" y="${y}" width="${barWidth}" height="${segmentHeight}" rx="1.5" fill="${color}" stroke="#0f172a" stroke-width="0.8" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></rect>`;
         }).join('');
-      return segments;
+      }).join('');
+      const label = `${panel.frequency} — ${panel.items.length} échéance(s), pic journalier ${panel.maxDailyPoints} pts`;
+      panelY += panel.panelHeight + frequencyGap;
+      return `<text x="${left}" y="${labelY}" fill="#cbd5e1" font-size="11">${escapeHtml(label)}</text><line x1="${left}" y1="${baselineY}" x2="${width - right}" y2="${baselineY}" stroke="#94a3b8"/>${bars}<line x1="${left}" y1="${baselineY + frequencyBottom}" x2="${width - right}" y2="${baselineY + frequencyBottom}" stroke="#334155"/>`;
     }).join('');
     const scoreLinePoints = weeklySeries.map(week =>
       `${xForDay(week.weekStart + 3.5)},${yForWeeklyPoints(week.points)}`
@@ -2240,7 +2281,7 @@
     }).join('');
     const weeklyScoreCurve = `<polyline points="${scoreLinePoints}" fill="none" stroke="#60a5fa" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><title>Total des scores de base projetés par semaine, hors bonus</title></polyline>${scoreMarkers}`;
 
-    const emptyWindow = visibleOccurrences.length ? '' : `<text x="${left}" y="${dailyTop + 20}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
+    const emptyWindow = visibleOccurrences.length ? '' : `<text x="${left}" y="${frequencyTop + 22}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
     const startX = xForDay(startDay);
     const endX = xForDay(endDay);
     wrap.innerHTML = `
@@ -2252,9 +2293,8 @@
         <text x="${left}" y="${scoreTop - 3}" fill="#93c5fd" font-size="10">Score hebdomadaire (pts de base)</text>
         ${weeklyScoreCurve}
         ${dailyGrid}
-        <text x="${left}" y="${dailyTop - 10}" fill="#cbd5e1" font-size="10">Échéances par jour — hauteur totale proportionnelle aux points</text>
-        <line x1="${left}" y1="${baselineY}" x2="${width - right}" y2="${baselineY}" stroke="#94a3b8"/>
-        ${dailyBars}
+        <text x="${left}" y="${frequencyTop - 10}" fill="#cbd5e1" font-size="10">Échéances empilées par fréquence — hauteur minimale des barres : ${minimumBarHeight} px</text>
+        ${frequencyCharts}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
         ${emptyWindow}
