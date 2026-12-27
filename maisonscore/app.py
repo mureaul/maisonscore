@@ -15,14 +15,15 @@ import threading
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Hashable, Optional, TypeVar
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.22"
+APP_VERSION = "20.1.23"
+StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -899,6 +900,28 @@ def _add_structural_occurrences(
             structural_counts[due] = structural_counts.get(due, 0) + 1
 
 
+def _structural_month_week_bucket(day: date) -> tuple[int, int, int]:
+    days_in_month = calendar.monthrange(day.year, day.month)[1]
+    week_slot = min(3, ((day.day - 1) * 4) // days_in_month)
+    return day.year, day.month, week_slot
+
+
+def _structural_load_delta(
+    loads: dict[StructuralBucket, int],
+    occurrences: list[date],
+    points: int,
+    bucket_for: Callable[[date], StructuralBucket],
+) -> int:
+    additions: dict[StructuralBucket, int] = {}
+    for due in occurrences:
+        bucket = bucket_for(due)
+        additions[bucket] = additions.get(bucket, 0) + points
+    return sum(
+        (loads.get(bucket, 0) + added) ** 2 - loads.get(bucket, 0) ** 2
+        for bucket, added in additions.items()
+    )
+
+
 def _structural_calendar_metrics(
     point_loads: dict[date, int],
     task_counts: dict[date, int],
@@ -942,6 +965,9 @@ def _optimize_structural_schedule(
     task_counts: dict[date, int] = {}
     structural_counts: dict[date, int] = {}
     fixed_structural_counts: dict[date, int] = {}
+    month_point_loads: dict[tuple[int, int], int] = {}
+    month_week_point_loads: dict[tuple[int, int, int], int] = {}
+    weekday_point_loads: dict[int, int] = {}
     available_days: set[date] = set()
 
     def task_with_interval(row: dict) -> dict:
@@ -973,6 +999,16 @@ def _optimize_structural_schedule(
             task_counts,
             structural_counts_for_task,
         )
+
+    for due, points in point_loads.items():
+        month_key = (due.year, due.month)
+        month_week_key = _structural_month_week_bucket(due)
+        weekday = due.weekday()
+        month_point_loads[month_key] = month_point_loads.get(month_key, 0) + points
+        month_week_point_loads[month_week_key] = (
+            month_week_point_loads.get(month_week_key, 0) + points
+        )
+        weekday_point_loads[weekday] = weekday_point_loads.get(weekday, 0) + points
 
     structural_counts = dict(fixed_structural_counts)
     structural_week_counts: dict[date, int] = {}
@@ -1040,7 +1076,13 @@ def _optimize_structural_schedule(
         available_days,
     )
 
-    movable_tasks.sort(key=lambda task: (-int(task["points"] or 0), int(task["id"])))
+    movable_tasks.sort(
+        key=lambda task: (
+            -int(task["days_interval"]),
+            -int(task["points"] or 0),
+            int(task["id"]),
+        )
+    )
     assigned: dict[int, date] = {}
     assigned_occurrences: dict[int, list[date]] = {}
 
@@ -1069,6 +1111,24 @@ def _optimize_structural_schedule(
             (point_loads.get(due, 0) + points) ** 2 - point_loads.get(due, 0) ** 2
             for due in occurrence_days
         )
+        month_load_delta = _structural_load_delta(
+            month_point_loads,
+            occurrences,
+            points,
+            lambda due: (due.year, due.month),
+        )
+        month_week_load_delta = _structural_load_delta(
+            month_week_point_loads,
+            occurrences,
+            points,
+            _structural_month_week_bucket,
+        )
+        weekday_load_delta = _structural_load_delta(
+            weekday_point_loads,
+            occurrences,
+            points,
+            lambda due: due.weekday(),
+        )
         prefer_saturday = bool(
             score_cutoff is not None
             and points > score_cutoff[0]
@@ -1086,8 +1146,11 @@ def _optimize_structural_schedule(
             empty_weeks - week_gains,
             empty_days - day_gains,
             sunday_penalty + sunday_penalty_delta,
-            -(total_occurrences + len(occurrences)),
+            month_load_delta,
+            month_week_load_delta,
+            weekday_load_delta,
             squared_load + squared_load_delta,
+            -(total_occurrences + len(occurrences)),
             -saturday_points,
             0 if candidate == old_due else 1,
             candidate,
@@ -1124,6 +1187,20 @@ def _optimize_structural_schedule(
                 structural_counts.pop(due)
             if structural_week_counts[week_start] == 0:
                 structural_week_counts.pop(week_start)
+            month_key = (due.year, due.month)
+            month_week_key = _structural_month_week_bucket(due)
+            weekday = due.weekday()
+            month_point_loads[month_key] = month_point_loads.get(month_key, 0) + points
+            month_week_point_loads[month_week_key] = (
+                month_week_point_loads.get(month_week_key, 0) + points
+            )
+            weekday_point_loads[weekday] = weekday_point_loads.get(weekday, 0) + points
+            if month_point_loads[month_key] == 0:
+                month_point_loads.pop(month_key)
+            if month_week_point_loads[month_week_key] == 0:
+                month_week_point_loads.pop(month_week_key)
+            if weekday_point_loads[weekday] == 0:
+                weekday_point_loads.pop(weekday)
 
     for task in movable_tasks:
         task_id = int(task["id"])

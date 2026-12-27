@@ -33,6 +33,54 @@ class StructuralRebalanceTests(unittest.TestCase):
         self.assertLess(after["empty_days"], before["empty_days"])
         self.assertLess(after["empty_weeks"], before["empty_weeks"])
 
+    def test_long_frequency_tasks_are_balanced_across_months(self):
+        today = date(2026, 1, 1)
+        tasks = [
+            {
+                "id": task_id,
+                "frequency": frequency,
+                "days_interval": interval,
+                "points": 20,
+                "start_mmdd": "01-01",
+                "end_mmdd": "12-31",
+                "next_due": today.isoformat(),
+            }
+            for task_id, frequency, interval in [
+                (1, "Trimestriel", 90),
+                (2, "Trimestriel", 90),
+                (3, "Trimestriel", 90),
+                (4, "Semestriel", 182),
+                (5, "Semestriel", 182),
+                (6, "Annuel", 365),
+            ]
+        ]
+
+        assigned, _, _ = _optimize_structural_schedule(
+            fixed_rows=[],
+            movable_rows=tasks,
+            frequency_map={
+                "Trimestriel": 90,
+                "Semestriel": 182,
+                "Annuel": 365,
+            },
+            today=today,
+            horizon_end=date(2027, 1, 1),
+        )
+
+        def monthly_load_squared(due_dates):
+            loads = {}
+            for task in tasks:
+                due = due_dates[task["id"]]
+                while due <= date(2027, 1, 1):
+                    month = (due.year, due.month)
+                    loads[month] = loads.get(month, 0) + task["points"]
+                    due += timedelta(days=task["days_interval"])
+            return sum(points ** 2 for points in loads.values())
+
+        original_dates = {task["id"]: today for task in tasks}
+        self.assertLess(monthly_load_squared(assigned), monthly_load_squared(original_dates))
+        self.assertEqual(set(assigned), {1, 2, 3, 4, 5, 6})
+
     def test_sunday_cap_avoids_adding_load_to_an_unavoidable_overloaded_sunday(self):
         today = date(2026, 1, 1)
         fixed = [{
@@ -120,7 +168,7 @@ class StructuralRebalanceTests(unittest.TestCase):
         self.assertGreaterEqual(assigned[1], date(2026, 2, 1))
         self.assertLessEqual(assigned[1], date(2026, 2, 28))
 
-    def test_preview_includes_constrained_structural_tasks_only(self):
+    def test_preview_rebalances_long_frequencies_and_keeps_constraints_fixed(self):
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row
         conn.executescript("""
@@ -130,13 +178,18 @@ class StructuralRebalanceTests(unittest.TestCase):
                 start_mmdd TEXT, end_mmdd TEXT, is_constrained INTEGER,
                 next_due TEXT, active INTEGER
             );
-            INSERT INTO frequencies VALUES ('Mensuel', 30), ('Hebdo', 7);
+            INSERT INTO frequencies VALUES
+                ('Mensuel', 30), ('Hebdo', 7), ('Trimestriel', 90),
+                ('Semestriel', 182), ('Annuel', 365);
         """)
         today = date.today()
         rows = [
             (1, "Candidate", "Kitchen", "Mensuel", 20, 0, today.isoformat()),
             (2, "Fixed", "Hall", "Mensuel", 30, 1, (today + timedelta(days=5)).isoformat()),
             (3, "Weekly", "Bath", "Hebdo", 5, 0, today.isoformat()),
+            (4, "Quarterly", "Kitchen", "Trimestriel", 15, 0, today.isoformat()),
+            (5, "Semiannual", "Hall", "Semestriel", 20, 0, today.isoformat()),
+            (6, "Annual fixed", "Bath", "Annuel", 25, 1, (today + timedelta(days=10)).isoformat()),
         ]
         conn.executemany(
             "INSERT INTO tasks VALUES (?, ?, ?, ?, ?, '01-01', '12-31', ?, ?, 1)",
@@ -150,8 +203,13 @@ class StructuralRebalanceTests(unittest.TestCase):
 
         fixed_events = [event for event in plan["timeline"] if event["is_constrained"]]
         self.assertTrue(fixed_events)
-        self.assertEqual({event["task_id"] for event in plan["timeline"]}, {1, 2})
-        self.assertTrue(all(event["is_constrained"] for event in fixed_events))
+        self.assertEqual(plan["eligible_count"], 3)
+        self.assertEqual(
+            {item["task_id"] for item in plan["schedule"]},
+            {1, 4, 5},
+        )
+        self.assertEqual({event["task_id"] for event in plan["timeline"]}, {1, 2, 4, 5, 6})
+        self.assertEqual({event["task_id"] for event in fixed_events}, {2, 6})
 
 
 if __name__ == "__main__":
