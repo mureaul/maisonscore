@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.11</title>
+  <title>MaisonScore v20.1.12</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -850,7 +850,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.11</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.12</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1180,6 +1180,7 @@
   let adminVisibleLevelKeys = [], adminVisibleZoneKeys = [], adminHierarchyInitialized = false;
   const collapsedCalcFreqs = new Set();
   let calcFreqKeys = [], calcFreqsInitialized = false;
+  let collapseCalcFreqsOnNextRender = false;
   let lastPotentialBreakdown = null;
 
   const PERIOD_LABELS = { week: 'Hebdo', month: 'Mensuel', year: 'Annuel' };
@@ -1441,6 +1442,7 @@
     btn.innerHTML = allCollapsed ? EXPAND_ALL_SVG : COLLAPSE_ALL_SVG;
     btn.title = label;
     btn.setAttribute('aria-label', label);
+    btn.disabled = calcFreqKeys.length === 0;
   }
   function renderPotentialBreakdown(breakdown) {
     lastPotentialBreakdown = breakdown;
@@ -1467,15 +1469,22 @@
         Échéances réelles/projetées et retards comptabilisés pour la période (${breakdown.period_days || 0} jours), groupés par fréquence. Historique pris en compte à partir du ${formatShortDate(breakdown.history_start_date)}${breakdown.history_start_is_fallback ? ' (aucune réalisation antérieure trouvée)' : ''}.
       </div>
     `;
-    const groups = breakdown.by_frequency || [];
+    const groups = (breakdown.by_frequency || [])
+      .map(group => ({
+        ...group,
+        tasks: (group.tasks || []).filter(task => Number(task.subtotal || 0) > 0),
+      }))
+      .filter(group => group.tasks.length > 0);
     calcFreqKeys = groups.map(g => g.frequency);
-    if (!calcFreqsInitialized && calcFreqKeys.length) {
+    if (collapseCalcFreqsOnNextRender || !calcFreqsInitialized) {
+      collapsedCalcFreqs.clear();
       calcFreqKeys.forEach(k => collapsedCalcFreqs.add(k));
       calcFreqsInitialized = true;
+      collapseCalcFreqsOnNextRender = false;
     }
     syncCalcToggleAllButton();
     if (!groups.length) {
-      listEl.innerHTML = '<p class="item-meta">Aucune tâche active sur cette période.</p>';
+      listEl.innerHTML = '<p class="item-meta">Aucune tâche avec un score positif sur cette période.</p>';
       return;
     }
     const calcTasksById = new Map();
@@ -1659,7 +1668,10 @@
     document.querySelectorAll('#mainTabs button').forEach(b => b.classList.remove('active')); btn.classList.add('active');
     document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
     document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
-    if (btn.dataset.tab === 'dashboard') loadDashboard();
+    if (btn.dataset.tab === 'dashboard') {
+      collapseCalcFreqsOnNextRender = true;
+      loadDashboard();
+    }
     if (btn.dataset.tab === 'history') { loadDashboard(); loadMonthlyChart(); }
     if (btn.dataset.tab === 'tasks') loadMeta().then(loadTasks);
     if (btn.dataset.tab === 'admin') loadAdminData();
