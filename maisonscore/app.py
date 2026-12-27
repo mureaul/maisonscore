@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.32"
+APP_VERSION = "20.1.33"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -2039,7 +2039,8 @@ def compute_potential_breakdown_for_date(
             for due_date in due_dates
             if due_date["source"] != "actual"
             and date.fromisoformat(due_date["date"]) < today
-        ) if not planning_available else 0
+            and (not planning_available or due_date["date"] != planning_due.isoformat())
+        )
         compensation_points = round(
             (pts + cbonus * (bonus_percent / 100.0)) * unavailable_overdue_count
         )
