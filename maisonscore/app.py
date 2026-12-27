@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.0.3"
+APP_VERSION = "20.0.2"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -761,6 +761,8 @@ def is_in_validity_period(start_mmdd: str, end_mmdd: str, target: Optional[date]
     return (start_mmdd <= cur <= end_mmdd) if start_mmdd <= end_mmdd else (cur >= start_mmdd or cur <= end_mmdd)
 
 
+
+
 def _is_daily_or_punctual(frequency: str, days_interval: Optional[int]) -> bool:
     freq_low = (frequency or "").strip().lower()
     if days_interval is None or "ponct" in freq_low or "unique" in freq_low:
@@ -771,7 +773,9 @@ def _is_daily_or_punctual(frequency: str, days_interval: Optional[int]) -> bool:
 
 
 def _window_bounds_for_interval(interval: int) -> tuple[int, int, int]:
+    """Retourne (min_delta, max_delta, min_anti_stick) pour une fenêtre glissante bornée."""
     if interval <= 7:
+        # Hebdo : évite dimanche -> lundi (min_delta >= 5, anti-collage strict <= 1)
         return max(2, interval - 2), interval + 2, 2
     if interval <= 14:
         return max(7, interval - 3), interval + 3, 3
@@ -783,6 +787,7 @@ def _window_bounds_for_interval(interval: int) -> tuple[int, int, int]:
 
 
 def _clamp_to_season_window(candidate: date, start_mmdd: str, end_mmdd: str, fallback: date) -> tuple[date, bool]:
+    """Vérifie si candidate est dans [start_mmdd, end_mmdd]; sinon ramène à la fenêtre saisonnière la plus proche."""
     if is_in_validity_period(start_mmdd, end_mmdd, candidate):
         return candidate, False
     best_d: Optional[date] = None
@@ -806,6 +811,7 @@ def _load_daily_base_loads(
     exclude_task_id: Optional[int] = None,
     override_dues: Optional[dict[int, date]] = None,
 ) -> dict[date, int]:
+    """Charge journalière (score de base hors bonus enfant) déjà planifiée sur [start_date, end_date]."""
     loads: dict[date, int] = {}
     cur = start_date
     while cur <= end_date:
@@ -845,6 +851,7 @@ def compute_balanced_next_due(
     override_dues: Optional[dict[int, date]] = None,
     tolerance_days: Optional[int] = None,
 ) -> date:
+    """Calcule la prochaine échéance selon une fenêtre glissante bornée, saisonnalité et équilibrage (lun-dim)."""
     if not days_interval or days_interval <= 0:
         return done_date
     if _is_daily_or_punctual(frequency, days_interval):
@@ -914,13 +921,14 @@ def compute_balanced_next_due(
 
 
 def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 35, include_overdue: bool = True) -> dict:
+    """Calcule un plan de re-lissage global sur les tâches actives non contraintes (avec aperçu avant/après)."""
     today = date.today()
     freq_map = get_frequency_map(conn)
     tol_map = get_frequency_tolerance_map(conn)
     rows = conn.execute(
         """
-        SELECT id, title, zone, frequency, points, child_bonus, COALESCE(icon, 'broom') AS icon,
-               start_mmdd, end_mmdd, COALESCE(is_constrained, 0) AS is_constrained, next_due, active
+        SELECT id, title, zone, frequency, points, child_bonus, icon, start_mmdd, end_mmdd,
+               COALESCE(is_constrained, 0) AS is_constrained, next_due, active
         FROM tasks WHERE active = 1
         ORDER BY next_due ASC, points DESC, id ASC
         """
@@ -942,8 +950,6 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             "frequency": r["frequency"],
             "days_interval": freq_map.get(r["frequency"]),
             "points": int(r["points"] or 0),
-            "child_bonus": int(r["child_bonus"] or 0),
-            "icon": r["icon"] or "broom",
             "start_mmdd": r["start_mmdd"] or "01-01",
             "end_mmdd": r["end_mmdd"] or "12-31",
             "is_constrained": bool(r["is_constrained"]),
@@ -1024,25 +1030,19 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
                 "id": t["id"],
                 "title": t["title"],
                 "zone": t["zone"],
-                "frequency": t["frequency"],
                 "points": t["points"],
-                "child_bonus": t["child_bonus"],
-                "icon": t["icon"],
                 "is_constrained": t["is_constrained"],
                 "in_season": is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d),
             }
             for t in tasks_meta
             if working_dues[t["id"]] == d
         ]
-        constrained_count = sum(1 for x in day_tasks if x["is_constrained"])
         days_series.append({
             "date": d.isoformat(),
             "weekday": ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][d.weekday()],
             "before_points": before_loads.get(d, 0),
             "after_points": after_loads_map.get(d, 0),
             "task_count": len(day_tasks),
-            "constrained_count": constrained_count,
-            "has_constrained": constrained_count > 0,
             "tasks": day_tasks,
         })
 
@@ -2338,4 +2338,42 @@ def list_reward_schedules(period: str = Query(default="week", pattern="^(week|mo
 
 @app.post("/api/rewards/schedules/custom")
 def create_custom_scheduled_reward(req: CustomScheduleRewardCreate, user: sqlite3.Row = Depends(require_adult)) -> dict:
-    period_key = validate_period_key(req.period, req.period)
+    period_key = validate_period_key(req.period, req.period_key)
+    conn = get_conn()
+    icon = sanitize_icon(conn, req.icon, "challenge")
+    cur = conn.execute("INSERT INTO reward_thresholds(period, target_percent, label, icon, is_catalog) VALUES(?, ?, ?, ?, 0)", (req.period, req.target_percent, req.label.strip(), icon))
+    reward_id = cur.lastrowid
+    conn.execute("INSERT INTO challenge_schedules(reward_id, period, period_key, created_at) VALUES(?, ?, ?, ?)", (reward_id, req.period, period_key, now_iso()))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "reward_id": reward_id, "period": req.period, "period_key": period_key, "label": req.label.strip(), "target_percent": req.target_percent, "is_catalog": 0}
+
+
+@app.put("/api/rewards/schedules")
+def set_reward_schedule(req: ScheduleSetRequest, user: sqlite3.Row = Depends(require_adult)) -> dict:
+    period_key = validate_period_key(req.period, req.period_key)
+    conn = get_conn()
+    valid_ids: list[int] = []
+    for raw_id in req.reward_ids:
+        if raw_id is None or str(raw_id).strip() == "":
+            continue
+        rid = int(raw_id)
+        if conn.execute("SELECT 1 FROM reward_thresholds WHERE id = ? AND period = ?", (rid, req.period)).fetchone() and rid not in valid_ids:
+            valid_ids.append(rid)
+    conn.execute("DELETE FROM challenge_schedules WHERE period = ? AND period_key = ?", (req.period, period_key))
+    now = now_iso()
+    for rid in valid_ids:
+        conn.execute("INSERT INTO challenge_schedules(reward_id, period, period_key, created_at) VALUES(?, ?, ?, ?)", (rid, req.period, period_key, now))
+    conn.commit()
+    conn.close()
+    return {"ok": True, "period": req.period, "period_key": period_key, "reward_ids": valid_ids}
+
+
+@app.delete("/api/rewards/schedules")
+def clear_reward_schedule(period: str = Query(..., pattern="^(week|month|year)$"), period_key: str = Query(..., min_length=4, max_length=16), user: sqlite3.Row = Depends(require_adult)) -> dict:
+    clean_key = validate_period_key(period, period_key)
+    conn = get_conn()
+    conn.execute("DELETE FROM challenge_schedules WHERE period = ? AND period_key = ?", (period, clean_key))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
