@@ -1,8 +1,8 @@
 {
   "app": "MaisonScore",
-  "version": "20.1.29",
+  "version": "20.1.30",
   "source_root": "/host/maisonscore",
   "target_folder": "maisonscore",
   "db_snapshot": "db_snapshot/maisonscore_snapshot.db",
-  "exported_at": "2026-12-27T22:50:08.152508+00:00"
+  "exported_at": "2026-12-27T23:04:26.565532+00:00"
 }

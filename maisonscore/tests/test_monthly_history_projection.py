@@ -16,7 +16,7 @@ class MonthlyHistoryProjectionTests(unittest.TestCase):
             CREATE TABLE frequencies (name TEXT, days_interval INTEGER);
             INSERT INTO frequencies VALUES ('Annuel', 365);
             CREATE TABLE completion_logs (
-                status TEXT, task_id INTEGER, created_at TEXT
+                status TEXT, task_id INTEGER, created_at TEXT, points INTEGER
             );
             CREATE TABLE tasks (
                 id INTEGER, title TEXT, zone TEXT, frequency TEXT, points INTEGER,
@@ -64,6 +64,55 @@ class MonthlyHistoryProjectionTests(unittest.TestCase):
         self.assertEqual(baseline["base_points"], 0)
         self.assertEqual(smoothed["base_points"], 10)
         self.assertEqual(smoothed["potential_points"], 15)
+
+    def test_inactive_task_overdue_score_is_marked_for_compensation(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        year = date.today().year - 1
+        conn.executescript("""
+            CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO app_settings VALUES ('child_bonus_potential_percent', '100');
+            CREATE TABLE frequencies (name TEXT, days_interval INTEGER);
+            INSERT INTO frequencies VALUES ('Mensuel', 30);
+            CREATE TABLE completion_logs (
+                status TEXT, task_id INTEGER, created_at TEXT, points INTEGER
+            );
+            CREATE TABLE tasks (
+                id INTEGER, title TEXT, zone TEXT, frequency TEXT, points INTEGER,
+                child_bonus INTEGER, icon TEXT, start_mmdd TEXT, end_mmdd TEXT,
+                next_due TEXT, active INTEGER
+            );
+        """)
+        conn.execute(
+            "INSERT INTO tasks VALUES (1, 'Inactive task', 'Hall', 'Mensuel', 10, 0, 'broom', '01-01', '12-31', ?, 0)",
+            (date(year, 1, 1).isoformat(),),
+        )
+        conn.executemany(
+            "INSERT INTO completion_logs VALUES ('approved', ?, ?, ?)",
+            [
+                (99, f"{year}-01-01T12:00:00+00:00", 0),
+                (1, f"{year}-12-27T12:00:00+00:00", 10),
+            ],
+        )
+
+        try:
+            breakdown = compute_potential_breakdown_for_date(
+                conn,
+                "year",
+                date(year, 12, 31),
+            )
+        finally:
+            conn.close()
+
+        task = next(
+            task for group in breakdown["by_frequency"] for task in group["tasks"]
+            if task["id"] == 1
+        )
+        self.assertEqual(task["completed_points"], 10)
+        self.assertEqual(
+            task["compensation_points"],
+            (task["occurrences"] - 1) * task["points"],
+        )
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.29"
+APP_VERSION = "20.1.30"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1937,7 +1937,7 @@ def compute_potential_breakdown_for_date(
     period_end_exclusive = (period_end_date + timedelta(days=1)).isoformat()
     completion_rows = conn.execute(
         """
-        SELECT task_id, substr(created_at, 1, 10) AS completion_date
+        SELECT task_id, substr(created_at, 1, 10) AS completion_date, points
         FROM completion_logs
         WHERE status = 'approved' AND task_id IS NOT NULL
           AND created_at >= ? AND created_at < ?
@@ -1945,17 +1945,25 @@ def compute_potential_breakdown_for_date(
         (calculation_start_date.isoformat(), period_end_exclusive),
     ).fetchall()
     actual_dates_by_task: dict[int, set[date]] = {}
+    completed_points_by_task: dict[int, int] = {}
     for completion in completion_rows:
         try:
             completion_date = date.fromisoformat(completion["completion_date"])
         except ValueError:
             continue
-        actual_dates_by_task.setdefault(int(completion["task_id"]), set()).add(completion_date)
+        task_id = int(completion["task_id"])
+        actual_dates_by_task.setdefault(task_id, set()).add(completion_date)
+        completed_points_by_task[task_id] = (
+            completed_points_by_task.get(task_id, 0) + int(completion["points"] or 0)
+        )
 
     rows = conn.execute(
         """
         SELECT t.id, t.title, t.zone, t.frequency, t.points, t.child_bonus,
-               COALESCE(t.icon, 'broom') AS icon, t.start_mmdd, t.end_mmdd, t.next_due
+               COALESCE(t.icon, 'broom') AS icon, t.start_mmdd, t.end_mmdd,
+               t.next_due, t.active,
+               (SELECT MAX(cl2.created_at) FROM completion_logs cl2
+                WHERE cl2.task_id = t.id AND cl2.status = 'approved') AS last_validated_at
         FROM tasks t
         WHERE t.active = 1 OR EXISTS (
             SELECT 1 FROM completion_logs cl
@@ -2005,6 +2013,28 @@ def compute_potential_breakdown_for_date(
         task_bonus = cbonus * occurrences
         task_weighted_bonus = task_bonus * (bonus_percent / 100.0)
         task_subtotal = round(task_base + task_weighted_bonus)
+        planning_due = planning_due_for_task(
+            r["next_due"],
+            freq_name,
+            interval,
+            today,
+            r["last_validated_at"],
+            history_start_date,
+        )
+        planning_available = bool(
+            r["active"]
+            and planning_due
+            and is_in_validity_period(r["start_mmdd"], r["end_mmdd"], planning_due)
+        )
+        unavailable_overdue_count = sum(
+            1
+            for due_date in due_dates
+            if due_date["source"] != "actual"
+            and date.fromisoformat(due_date["date"]) < today
+        ) if not planning_available else 0
+        compensation_points = round(
+            (pts + cbonus * (bonus_percent / 100.0)) * unavailable_overdue_count
+        )
         base_total += task_base
         bonus_total += task_bonus
         grp = groups_map.setdefault(freq_name, {
@@ -2030,6 +2060,8 @@ def compute_potential_breakdown_for_date(
             "occurrences": occurrences,
             "due_dates": due_dates,
             "subtotal": task_subtotal,
+            "completed_points": completed_points_by_task.get(int(r["id"]), 0),
+            "compensation_points": compensation_points,
         })
     weighted_bonus = round(bonus_total * (bonus_percent / 100.0))
     raw_total = base_total + weighted_bonus

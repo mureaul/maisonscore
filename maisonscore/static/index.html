@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.29</title>
+  <title>MaisonScore v20.1.30</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -167,7 +167,7 @@
     .calc-freq-group.collapsed .zone-caret { transform: rotate(-90deg); }
     .calc-freq-body { padding: 0 12px; }
     .calc-task-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; row-gap: 6px;
       width: 100%; padding: 8px 0; border: 0; border-bottom: 1px solid rgba(51, 65, 85, 0.65);
       background: transparent; color: inherit; text-align: left; font: inherit; font-size: 0.86rem; cursor: pointer;
     }
@@ -178,6 +178,11 @@
     .calc-task-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .calc-task-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-align: right; font-size: 0.82rem; color: var(--muted); }
     .calc-task-total { color: var(--accent); font-weight: 800; min-width: 60px; }
+    .calc-task-progress { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding-left: 32px; }
+    .calc-task-progress-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.72rem; color: var(--muted); }
+    .calc-task-compensation { color: var(--danger); font-weight: 800; }
+    .calc-task-progress-track { height: 6px; overflow: hidden; background: var(--bg); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 999px; }
+    .calc-task-progress-fill { height: 100%; background: linear-gradient(90deg, var(--amber), var(--accent)); transition: width 0.3s; }
 
     .planner-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .planner-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -870,7 +875,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.29</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.30</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1499,6 +1504,11 @@
       const rowsHtml = (g.tasks || []).map(t => {
         calcTasksById.set(String(t.id), { task: t, group: g });
         const bonusTxt = t.child_bonus > 0 ? ` + ${t.child_bonus}b` : '';
+        const completedPoints = Number(t.completed_points || 0);
+        const targetPoints = Number(t.subtotal || 0);
+        const progressPoints = Math.min(completedPoints, targetPoints);
+        const progressPercent = targetPoints > 0 ? Math.max(0, Math.min(100, (progressPoints / targetPoints) * 100)) : 0;
+        const compensationPoints = Number(t.compensation_points || 0);
         return `
           <button type="button" class="calc-task-row" data-calc-task-id="${t.id}" aria-label="Voir les échéances de ${escapeHtml(t.title)}">
             <div class="calc-task-left">
@@ -1509,6 +1519,15 @@
             <div class="calc-task-right">
               <span>${t.points}${bonusTxt} × ${t.occurrences}</span>
               <span class="calc-task-total">${t.subtotal} pts</span>
+            </div>
+            <div class="calc-task-progress">
+              <div class="calc-task-progress-meta">
+                <span>Score : ${completedPoints} / ${targetPoints} pts</span>
+                ${compensationPoints > 0 ? `<strong class="calc-task-compensation" title="Échéance passée et tâche indisponible dans le planning">À compenser : ${compensationPoints} pts</strong>` : ''}
+              </div>
+              <div class="calc-task-progress-track" role="progressbar" aria-label="Avancement du score pour ${escapeHtml(t.title)}" aria-valuemin="0" aria-valuemax="${targetPoints}" aria-valuenow="${progressPoints}">
+                <div class="calc-task-progress-fill" style="width:${progressPercent}%"></div>
+              </div>
             </div>
           </button>
         `;
