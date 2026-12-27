@@ -472,6 +472,9 @@
     .structural-timeline-wrap .structural-point { cursor: pointer; transition: opacity 0.15s, r 0.15s; }
     .structural-timeline-wrap.has-selection .structural-point:not(.is-selected) { opacity: 0.2; }
     .structural-timeline-wrap .structural-point.is-selected { opacity: 1; stroke: #f8fafc; stroke-width: 2.5; }
+    .structural-timeline-navigation { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; gap: 12px; align-items: center; margin: 8px 0 2px; color: var(--muted); font-size: 0.8rem; }
+    .structural-timeline-navigation input[type="range"] { width: 100%; min-height: 24px; accent-color: var(--blue); cursor: ew-resize; }
+    @media (max-width: 640px) { .structural-timeline-navigation { grid-template-columns: 1fr; gap: 4px; } }
     .structural-schedule-row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
     .structural-schedule-row.is-selected { background: rgba(59, 130, 246, 0.18); box-shadow: inset 3px 0 var(--blue); }
     @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -957,7 +960,12 @@
           <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
           <span><i class="structural-weekly-score-key"></i>Points de base projetés par semaine (hors bonus)</span>
-          <span>Frise projetée sur 365 jours • lignes pointillées = semaines • survolez un point pour ses détails, cliquez pour isoler la tâche.</span>
+          <span>Projection annuelle navigable par fenêtres de 90 jours • lignes pointillées = semaines • survolez un point pour ses détails, cliquez pour isoler la tâche.</span>
+        </div>
+        <div class="structural-timeline-navigation">
+          <label for="structuralTimelineSlider">Parcourir l'année</label>
+          <input id="structuralTimelineSlider" type="range" min="0" max="0" step="1" value="0" oninput="moveStructuralTimeline()" aria-label="Parcourir la frise annuelle" disabled />
+          <span id="structuralTimelineWindowLabel">Fenêtre de 90 jours</span>
         </div>
         <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
         <p class="item-meta" style="margin-top:8px;">Échéances proposées — cliquez sur une tâche pour mettre en évidence toutes ses occurrences dans la frise.</p>
@@ -2008,7 +2016,56 @@
     } catch (e) { showToast(e.message); }
   }
 
-  let structuralRebalancePlan = null, selectedStructuralTaskId = null;
+  let structuralRebalancePlan = null, selectedStructuralTaskId = null, structuralTimelineOffset = 0;
+  const STRUCTURAL_TIMELINE_WINDOW_DAYS = 90;
+
+  function structuralDayNumber(isoDate) {
+    const [year, month, day] = isoDate.split('-').map(Number);
+    return Date.UTC(year, month - 1, day) / 86400000;
+  }
+
+  function structuralIsoDate(dayNumber) {
+    return new Date(dayNumber * 86400000).toISOString().slice(0, 10);
+  }
+
+  function getStructuralTimelineWindow(plan) {
+    const startDay = structuralDayNumber(plan.today);
+    const endDay = structuralDayNumber(plan.timeline_end || `${Number(plan.today.slice(0, 4)) + 1}${plan.today.slice(4)}`);
+    const maxOffset = Math.max(0, endDay - startDay - (STRUCTURAL_TIMELINE_WINDOW_DAYS - 1));
+    structuralTimelineOffset = Math.max(0, Math.min(maxOffset, structuralTimelineOffset));
+    const windowStart = startDay + structuralTimelineOffset;
+    const windowEnd = Math.min(endDay, windowStart + STRUCTURAL_TIMELINE_WINDOW_DAYS - 1);
+    return {
+      startDay,
+      endDay,
+      maxOffset,
+      windowStart,
+      windowEnd,
+      startDate: structuralIsoDate(windowStart),
+      endDate: structuralIsoDate(windowEnd),
+    };
+  }
+
+  function syncStructuralTimelineWindowControls(plan) {
+    const range = getStructuralTimelineWindow(plan);
+    const slider = document.getElementById('structuralTimelineSlider');
+    slider.max = String(range.maxOffset);
+    slider.value = String(structuralTimelineOffset);
+    slider.disabled = range.maxOffset === 0;
+    const label = `${range.startDate} – ${range.endDate}`;
+    document.getElementById('structuralTimelineWindowLabel').textContent = label;
+    slider.setAttribute('aria-valuetext', label);
+    return range;
+  }
+
+  function moveStructuralTimeline() {
+    const slider = document.getElementById('structuralTimelineSlider');
+    structuralTimelineOffset = Number(slider.value) || 0;
+    if (!structuralRebalancePlan) return;
+    renderStructuralFilterStatus(structuralRebalancePlan);
+    renderStructuralRebalanceTimeline(structuralRebalancePlan);
+  }
+
   function getStructuralFrequencyFilter() {
     return document.getElementById('structuralFrequencyFilter')?.value || '';
   }
@@ -2027,15 +2084,18 @@
   }
 
   function renderStructuralFilterStatus(plan) {
+    const range = getStructuralTimelineWindow(plan);
+    const visibleStart = range.startDate, visibleEnd = range.endDate;
     const selectedFrequency = getStructuralFrequencyFilter();
     const schedule = (plan.schedule || []).filter(item =>
       !selectedFrequency || item.frequency === selectedFrequency
     );
     const occurrenceCount = (plan.timeline || []).filter(item =>
-      !selectedFrequency || item.frequency === selectedFrequency
+      item.date >= visibleStart && item.date <= visibleEnd &&
+      (!selectedFrequency || item.frequency === selectedFrequency)
     ).length;
     document.getElementById('structuralRebalanceFilterStatus').textContent =
-      `Affichage : ${selectedFrequency || 'toutes les fréquences'} — ${schedule.length} tâche(s), ${occurrenceCount} échéance(s) projetée(s) sur 365 jours.`;
+      `Affichage : ${selectedFrequency || 'toutes les fréquences'} — ${schedule.length} tâche(s), ${occurrenceCount} échéance(s) dans la fenêtre.`;
   }
 
   function filterStructuralRebalanceByFrequency() {
@@ -2056,6 +2116,7 @@
 
   function renderStructuralRebalanceTimeline(plan) {
     const wrap = document.getElementById('structuralRebalanceTimeline');
+    const range = syncStructuralTimelineWindowControls(plan);
     const selectedFrequency = getStructuralFrequencyFilter();
     const occurrences = (plan.timeline || []).filter(item =>
       item.date && (!selectedFrequency || item.frequency === selectedFrequency)
@@ -2066,16 +2127,11 @@
       return;
     }
 
-    const dayNumber = isoDate => {
-      const [year, month, day] = isoDate.split('-').map(Number);
-      return Date.UTC(year, month - 1, day) / 86400000;
-    };
-    const startDate = plan.today;
-    const endDate = plan.timeline_end || `${Number(plan.today.slice(0, 4)) + 1}${plan.today.slice(4)}`;
-    const startDay = dayNumber(startDate);
-    const endDay = Math.max(startDay + 1, dayNumber(endDate));
+    const startDate = range.startDate, endDate = range.endDate;
+    const startDay = range.windowStart, endDay = Math.max(startDay + 1, range.windowEnd);
+    const visibleOccurrences = occurrences.filter(item => item.date >= startDate && item.date <= endDate);
     const groupsByFrequency = new Map();
-    occurrences.forEach(item => {
+    visibleOccurrences.forEach(item => {
       if (!groupsByFrequency.has(item.frequency)) {
         groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
       }
@@ -2086,17 +2142,21 @@
     const width = 1180, left = 165, right = 22, top = 36, scorePlotHeight = 82, laneTop = top + 122, laneHeight = 58, bottom = 38;
     const plotWidth = width - left - right;
     const height = laneTop + groups.length * laneHeight + bottom;
-    const xForDay = day => left + (Math.max(0, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
+    const xForDay = day => left + (Math.max(startDay, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
     const axisEnd = new Date(`${endDate}T12:00:00`);
     const monthTicks = [];
-    let tick = new Date(Number(startDate.slice(0, 4)), Number(startDate.slice(5, 7)) - 1, 1);
+    const startLocalDate = new Date(`${startDate}T12:00:00`);
+    monthTicks.push(`<text x="${left + 3}" y="${top - 14}" fill="#cbd5e1" font-size="10">${startLocalDate.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`);
+    let tick = new Date(startLocalDate.getFullYear(), startLocalDate.getMonth(), 1);
+    const firstMonthIso = `${tick.getFullYear()}-${String(tick.getMonth() + 1).padStart(2, '0')}-01`;
+    if (structuralDayNumber(firstMonthIso) <= startDay) tick.setMonth(tick.getMonth() + 1);
     while (tick <= axisEnd) {
       const iso = `${tick.getFullYear()}-${String(tick.getMonth() + 1).padStart(2, '0')}-01`;
-      const x = xForDay(dayNumber(iso));
+      const x = xForDay(structuralDayNumber(iso));
       monthTicks.push(`<line x1="${x}" y1="${top - 8}" x2="${x}" y2="${height - bottom + 2}" stroke="#475569" stroke-width="1"/><text x="${x + 3}" y="${top - 14}" fill="#cbd5e1" font-size="10">${tick.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`);
       tick.setMonth(tick.getMonth() + 1);
     }
-    const startWeekday = new Date(`${startDate}T12:00:00`).getDay();
+    const startWeekday = startLocalDate.getDay();
     const firstMonday = startDay + ((8 - startWeekday) % 7);
     const weekTicks = [];
     for (let weekDay = firstMonday; weekDay <= endDay; weekDay += 7) {
@@ -2106,7 +2166,7 @@
 
     const weeklyTotals = new Map();
     occurrences.forEach(item => {
-      const occurrenceDay = dayNumber(item.date);
+      const occurrenceDay = structuralDayNumber(item.date);
       const weekday = new Date(`${item.date}T12:00:00`).getDay();
       const weekStart = occurrenceDay - ((weekday + 6) % 7);
       weeklyTotals.set(weekStart, (weeklyTotals.get(weekStart) || 0) + Number(item.points || 0));
@@ -2146,7 +2206,7 @@
       const sorted = [...group.items].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'fr'));
       const sameDateCounts = new Map();
       const dots = sorted.map(item => {
-        const x = xForDay(dayNumber(item.date));
+        const x = xForDay(structuralDayNumber(item.date));
         const index = sameDateCounts.get(item.date) || 0;
         sameDateCounts.set(item.date, index + 1);
         const offset = ((index % 5) - 2) * 7;
@@ -2158,6 +2218,7 @@
       const y = laneTop + groupIndex * laneHeight;
       return `<line x1="${left}" y1="${y + laneHeight}" x2="${width - right}" y2="${y + laneHeight}" stroke="#334155"/><text x="${left - 12}" y="${centerY + 4}" text-anchor="end" fill="#cbd5e1" font-size="12">${escapeHtml(frequency)} (${sorted.length})</text>${dots}`;
     }).join('');
+    const emptyWindow = groups.length ? '' : `<text x="${left}" y="${laneTop + 20}" fill="#94a3b8" font-size="12">Aucune échéance dans cette fenêtre de 90 jours.</text>`;
     const startX = xForDay(startDay);
     const endX = xForDay(endDay);
     wrap.innerHTML = `
@@ -2170,6 +2231,7 @@
         ${weeklyScoreCurve}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
+        ${emptyWindow}
         ${lanes}
       </svg>
     `;
@@ -2199,6 +2261,31 @@
   function selectStructuralTask(taskId) {
     const nextId = String(taskId);
     selectedStructuralTaskId = String(selectedStructuralTaskId) === nextId ? null : Number(taskId);
+    if (selectedStructuralTaskId !== null && structuralRebalancePlan) {
+      const range = getStructuralTimelineWindow(structuralRebalancePlan);
+      const taskOccurrences = (structuralRebalancePlan.timeline || []).filter(item =>
+        String(item.task_id) === nextId &&
+        (!getStructuralFrequencyFilter() || item.frequency === getStructuralFrequencyFilter())
+      );
+      const visible = taskOccurrences.some(item => {
+        const day = structuralDayNumber(item.date);
+        return day >= range.windowStart && day <= range.windowEnd;
+      });
+      if (taskOccurrences.length && !visible) {
+        const center = (range.windowStart + range.windowEnd) / 2;
+        const nearest = taskOccurrences.reduce((best, item) =>
+          Math.abs(structuralDayNumber(item.date) - center) < Math.abs(structuralDayNumber(best.date) - center) ? item : best
+        );
+        const nearestDay = structuralDayNumber(nearest.date);
+        structuralTimelineOffset = Math.max(
+          0,
+          Math.min(range.maxOffset, nearestDay - range.startDay - Math.floor((STRUCTURAL_TIMELINE_WINDOW_DAYS - 1) / 2))
+        );
+        renderStructuralFilterStatus(structuralRebalancePlan);
+        renderStructuralRebalanceTimeline(structuralRebalancePlan);
+        return;
+      }
+    }
     syncStructuralTaskSelection();
   }
 
