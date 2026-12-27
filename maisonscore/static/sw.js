@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maisonscore-v20-1-31';
+const CACHE_NAME = 'maisonscore-v20-1-32';
 const ASSETS = ['/', '/static/index.html', '/static/apple-touch-icon.png'];
 
 self.addEventListener('install', event => {

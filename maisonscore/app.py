@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.31"
+APP_VERSION = "20.1.32"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -894,6 +894,7 @@ def _projected_due_dates_for_period(
     period_end: date,
     today: date,
     history_start_date: date,
+    last_validated_at: Optional[str] = None,
 ) -> list[dict[str, str]]:
     calculation_start = max(period_start, history_start_date)
     if calculation_start > period_end:
@@ -912,6 +913,12 @@ def _projected_due_dates_for_period(
         return []
     if is_current_period and history_start_date <= due_date < period_start:
         if is_in_validity_period(start_mmdd, end_mmdd, due_date):
+            try:
+                last_validated_date = date.fromisoformat(str(last_validated_at)[:10]) if last_validated_at else None
+            except ValueError:
+                last_validated_date = None
+            if last_validated_date and last_validated_date >= due_date:
+                return []
             return [{"date": due_date.isoformat(), "source": "overdue"}]
         return []
     if due_date < calculation_start:
@@ -1990,6 +1997,7 @@ def compute_potential_breakdown_for_date(
             period_end_date,
             today,
             history_start_date,
+            r["last_validated_at"],
         )
         actual_dates = sorted(
             due_date for due_date in actual_dates_by_task.get(int(r["id"]), set())
