@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.7"
+APP_VERSION = "20.1.9"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -831,6 +831,230 @@ def _load_daily_base_loads(
     return loads
 
 
+def _structural_month_count(days_interval: int) -> int:
+    return max(1, round(days_interval / 30.4375))
+
+
+def _structural_bucket(
+    target: date,
+    cycle_start: date,
+    days_interval: int,
+    month_count: int,
+) -> Optional[tuple[int, int]]:
+    offset = (target - cycle_start).days
+    if offset < 0 or offset >= days_interval:
+        return None
+    scaled_offset = offset * month_count
+    month_index = min(month_count - 1, scaled_offset // days_interval)
+    week_index = min(3, ((scaled_offset % days_interval) * 4) // days_interval)
+    return month_index, week_index
+
+
+def _high_score_cutoff(scores: list[int]) -> Optional[tuple[float, int]]:
+    if len(scores) < 2:
+        return None
+    ordered = sorted(scores)
+    median = (ordered[(len(ordered) - 1) // 2] + ordered[len(ordered) // 2]) / 2
+    upper_quartile = ordered[(3 * len(ordered) + 3) // 4 - 1]
+    return median, upper_quartile
+
+
+def compute_structurally_balanced_due(
+    conn: sqlite3.Connection,
+    frequency: str,
+    days_interval: int,
+    points: int,
+    start_mmdd: str,
+    end_mmdd: str,
+    ref_date: Optional[date] = None,
+    exclude_task_ids: Optional[set[int]] = None,
+    override_dues: Optional[dict[int, date]] = None,
+    score_cutoff: Optional[tuple[float, int]] = None,
+) -> date:
+    today = ref_date or date.today()
+    first_available = next(
+        (today + timedelta(days=offset) for offset in range(366)
+         if is_in_validity_period(start_mmdd, end_mmdd, today + timedelta(days=offset))),
+        None,
+    )
+    if first_available is None:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+
+    cycle_end = first_available + timedelta(days=days_interval - 1)
+    candidates = [
+        first_available + timedelta(days=offset)
+        for offset in range(days_interval)
+        if is_in_validity_period(start_mmdd, end_mmdd, first_available + timedelta(days=offset))
+    ]
+    if not candidates:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+
+    month_count = _structural_month_count(days_interval)
+    frequency_map = get_frequency_map(conn)
+    rows = conn.execute(
+        "SELECT id, frequency, points, next_due, start_mmdd, end_mmdd FROM tasks WHERE active = 1"
+    ).fetchall()
+    if score_cutoff is None:
+        score_cutoff = _high_score_cutoff([
+            int(row["points"] or 0)
+            for row in rows
+            if (frequency_map.get(row["frequency"]) or 0) >= 28
+        ] + [int(points or 0)])
+
+    day_loads: dict[date, int] = {}
+    month_loads: dict[int, int] = {}
+    week_loads: dict[tuple[int, int], int] = {}
+    weekday_loads: dict[tuple[int, int, int], int] = {}
+    for row in rows:
+        task_id = int(row["id"])
+        if (
+            exclude_task_ids is not None
+            and task_id in exclude_task_ids
+            and (override_dues is None or task_id not in override_dues)
+        ):
+            continue
+        if override_dues is not None and task_id in override_dues:
+            due = override_dues[task_id]
+        else:
+            try:
+                due = date.fromisoformat(str(row["next_due"])[:10])
+            except ValueError:
+                due = today
+        due = max(today, due)
+        task_points = int(row["points"] or 0)
+        task_interval = frequency_map.get(row["frequency"])
+        while due <= cycle_end:
+            if (
+                due >= first_available
+                and is_in_validity_period(row["start_mmdd"] or "01-01", row["end_mmdd"] or "12-31", due)
+            ):
+                bucket = _structural_bucket(due, first_available, days_interval, month_count)
+                if bucket is not None:
+                    month_index, week_index = bucket
+                    day_loads[due] = day_loads.get(due, 0) + task_points
+                    month_loads[month_index] = month_loads.get(month_index, 0) + task_points
+                    week_key = (month_index, week_index)
+                    week_loads[week_key] = week_loads.get(week_key, 0) + task_points
+                    weekday_key = (month_index, week_index, due.weekday())
+                    weekday_loads[weekday_key] = weekday_loads.get(weekday_key, 0) + task_points
+            if not task_interval or task_interval <= 0:
+                break
+            due += timedelta(days=task_interval)
+
+    prefer_saturday = bool(
+        score_cutoff is not None
+        and int(points or 0) > score_cutoff[0]
+        and int(points or 0) >= score_cutoff[1]
+    )
+
+    def candidate_score(candidate: date) -> tuple[int, int, int, int, int, date]:
+        month_index, week_index = _structural_bucket(
+            candidate, first_available, days_interval, month_count
+        ) or (0, 0)
+        week_key = (month_index, week_index)
+        if month_count == 1:
+            primary_load = week_loads.get(week_key, 0)
+            secondary_load = 0
+        else:
+            primary_load = month_loads.get(month_index, 0)
+            secondary_load = week_loads.get(week_key, 0)
+        saturday_penalty = 0 if not prefer_saturday or candidate.weekday() == 5 else 1
+        weekday_load = weekday_loads.get(
+            (month_index, week_index, candidate.weekday()), 0
+        )
+        return (
+            primary_load,
+            secondary_load,
+            saturday_penalty,
+            weekday_load,
+            day_loads.get(candidate, 0),
+            candidate,
+        )
+
+    return min(candidates, key=candidate_score)
+
+
+def compute_initial_balanced_due(
+    conn: sqlite3.Connection,
+    frequency: str,
+    days_interval: Optional[int],
+    points: int,
+    start_mmdd: str,
+    end_mmdd: str,
+    ref_date: Optional[date] = None,
+) -> date:
+    today = ref_date or date.today()
+    if not days_interval or days_interval <= 1:
+        return today
+    if days_interval >= 28:
+        return compute_structurally_balanced_due(
+            conn=conn,
+            frequency=frequency,
+            days_interval=days_interval,
+            points=points,
+            start_mmdd=start_mmdd,
+            end_mmdd=end_mmdd,
+            ref_date=today,
+        )
+
+    first_available = next(
+        (today + timedelta(days=offset) for offset in range(366)
+         if is_in_validity_period(start_mmdd, end_mmdd, today + timedelta(days=offset))),
+        None,
+    )
+    if first_available is None:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+
+    last_candidate = first_available + timedelta(days=days_interval - 1)
+    candidates = [
+        first_available + timedelta(days=offset)
+        for offset in range(days_interval)
+        if is_in_validity_period(start_mmdd, end_mmdd, first_available + timedelta(days=offset))
+    ]
+    if not candidates:
+        raise HTTPException(status_code=400, detail="Aucune échéance possible dans la période d'activité")
+
+    load_start = first_available - timedelta(days=first_available.weekday())
+    load_end = last_candidate + timedelta(days=6 - last_candidate.weekday())
+    loads = {load_start + timedelta(days=offset): 0 for offset in range((load_end - load_start).days + 1)}
+    frequency_map = get_frequency_map(conn)
+    rows = conn.execute(
+        "SELECT frequency, points, next_due, start_mmdd, end_mmdd FROM tasks WHERE active = 1"
+    ).fetchall()
+    for row in rows:
+        task_frequency = row["frequency"] or ""
+        interval = frequency_map.get(task_frequency)
+        task_points = int(row["points"] or 0)
+        if interval == 1 or "quotid" in task_frequency.strip().lower():
+            current = max(today, load_start)
+            while current <= load_end:
+                if is_in_validity_period(row["start_mmdd"], row["end_mmdd"], current):
+                    loads[current] += task_points
+                current += timedelta(days=1)
+            continue
+        try:
+            due_date = date.fromisoformat(str(row["next_due"])[:10])
+        except ValueError:
+            continue
+        if due_date < today:
+            due_date = today
+        if (
+            load_start <= due_date <= load_end
+            and is_in_validity_period(row["start_mmdd"], row["end_mmdd"], due_date)
+        ):
+            loads[due_date] += task_points
+
+    def candidate_score(candidate: date) -> tuple[float, int, int, date]:
+        week_start = candidate - timedelta(days=candidate.weekday())
+        week_load = sum(loads.get(week_start + timedelta(days=offset), 0) for offset in range(7))
+        day_load = loads.get(candidate, 0)
+        return (day_load + week_load / 7.0, week_load, day_load, candidate)
+
+    best_due = min(candidates, key=candidate_score)
+    loads[best_due] += int(points or 0)
+    return best_due
+
+
 def compute_balanced_next_due(
     conn: sqlite3.Connection,
     task_id: Optional[int],
@@ -1093,6 +1317,83 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             "after_std": round(after_std, 1),
         },
         "days": days_series,
+    }
+
+
+def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
+    today = date.today()
+    frequency_map = get_frequency_map(conn)
+    rows = conn.execute(
+        """
+        SELECT id, title, zone, frequency, points, start_mmdd, end_mmdd,
+               COALESCE(is_constrained, 0) AS is_constrained, next_due
+        FROM tasks
+        WHERE active = 1
+        ORDER BY points DESC, next_due ASC, id ASC
+        """
+    ).fetchall()
+    candidates = [
+        row for row in rows
+        if (frequency_map.get(row["frequency"]) or 0) >= 28
+        and not bool(row["is_constrained"])
+    ]
+    candidate_ids = {int(row["id"]) for row in candidates}
+    score_cutoff = _high_score_cutoff([
+        int(row["points"] or 0) for row in candidates
+    ])
+    override_dues: dict[int, date] = {}
+    changes: list[dict] = []
+
+    def parsed_due(value: object) -> date:
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return today
+
+    candidates.sort(key=lambda row: (-int(row["points"] or 0), int(row["id"])))
+    for row in candidates:
+        task_id = int(row["id"])
+        interval = int(frequency_map[row["frequency"]])
+        old_due = parsed_due(row["next_due"])
+        new_due = compute_structurally_balanced_due(
+            conn=conn,
+            frequency=row["frequency"],
+            days_interval=interval,
+            points=int(row["points"] or 0),
+            start_mmdd=row["start_mmdd"] or "01-01",
+            end_mmdd=row["end_mmdd"] or "12-31",
+            ref_date=today,
+            exclude_task_ids=candidate_ids,
+            override_dues=override_dues,
+            score_cutoff=score_cutoff,
+        )
+        override_dues[task_id] = new_due
+        if new_due != old_due:
+            changes.append({
+                "task_id": task_id,
+                "title": row["title"],
+                "zone": row["zone"],
+                "frequency": row["frequency"],
+                "points": int(row["points"] or 0),
+                "old_due": old_due.isoformat(),
+                "new_due": new_due.isoformat(),
+                "delta_days": (new_due - old_due).days,
+            })
+
+    structural_count = sum(
+        1 for row in rows if (frequency_map.get(row["frequency"]) or 0) >= 28
+    )
+    constrained_count = sum(
+        1 for row in rows
+        if (frequency_map.get(row["frequency"]) or 0) >= 28 and bool(row["is_constrained"])
+    )
+    return {
+        "today": today.isoformat(),
+        "eligible_count": len(candidates),
+        "constrained_excluded": constrained_count,
+        "short_interval_excluded": len(rows) - structural_count,
+        "changes_count": len(changes),
+        "changes": changes,
     }
 
 
@@ -2144,9 +2445,24 @@ def list_tasks(zone: Optional[str] = None, include_inactive: bool = False, inclu
 def create_task(req: TaskCreate, user: sqlite3.Row = Depends(require_adult)) -> dict:
     conn = get_conn()
     icon = sanitize_icon(conn, req.icon, "chore")
+    if req.next_due:
+        next_due = req.next_due
+    else:
+        try:
+            next_due = compute_initial_balanced_due(
+                conn=conn,
+                frequency=req.frequency,
+                days_interval=get_frequency_map(conn).get(req.frequency),
+                points=req.points,
+                start_mmdd=req.start_mmdd,
+                end_mmdd=req.end_mmdd,
+            ).isoformat()
+        except HTTPException:
+            conn.close()
+            raise
     cur = conn.execute(
         "INSERT INTO tasks(title, zone, frequency, start_mmdd, end_mmdd, points, child_bonus, icon, is_constrained, next_due, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        (req.title.strip(), req.zone, req.frequency, req.start_mmdd, req.end_mmdd, req.points, req.child_bonus, icon, req.is_constrained, req.next_due or date.today().isoformat()),
+        (req.title.strip(), req.zone, req.frequency, req.start_mmdd, req.end_mmdd, req.points, req.child_bonus, icon, req.is_constrained, next_due),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -2330,6 +2646,35 @@ def rebalance_apply(req: RebalanceRequest, user: sqlite3.Row = Depends(require_a
     conn.commit()
     conn.close()
     return {"ok": True, "applied_count": len(applied), "applied": applied, "metrics": plan["metrics"]}
+
+
+@app.get("/api/planner/structural-rebalance/preview")
+def structural_rebalance_preview(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    try:
+        return compute_structural_rebalance_plan(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/api/planner/structural-rebalance/apply")
+def structural_rebalance_apply(admin: sqlite3.Row = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    try:
+        plan = compute_structural_rebalance_plan(conn)
+        for change in plan["changes"]:
+            conn.execute(
+                "UPDATE tasks SET next_due = ? WHERE id = ? AND active = 1 AND COALESCE(is_constrained, 0) = 0",
+                (change["new_due"], change["task_id"]),
+            )
+        conn.commit()
+        return {
+            "ok": True,
+            "applied_count": len(plan["changes"]),
+            "plan": plan,
+        }
+    finally:
+        conn.close()
 
 
 @app.get("/api/dashboard")

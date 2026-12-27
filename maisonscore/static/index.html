@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.7</title>
+  <title>MaisonScore v20.1.9</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -844,7 +844,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.7</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.9</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -906,6 +906,24 @@
         <div id="rebalanceChartWrap" class="chart-wrap"></div>
         <div id="rebalanceCalendarGrid" class="rebalance-cal-grid"></div>
         <div id="rebalanceChangesList" class="rebalance-changes"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="planner" style="border-color:var(--blue);">
+        <h2>
+          <span class="card-title-left">Répartition structurelle du planning <span class="badge admin">Admin</span></span>
+          <div class="card-toolbar" style="flex:0 1 auto;">
+            <button type="button" class="secondary" onclick="loadStructuralRebalancePreview()">Prévisualiser</button>
+            <button type="button" class="primary" id="applyStructuralRebalanceBtn" onclick="applyStructuralRebalance()" disabled>Répartir le planning</button>
+          </div>
+        </h2>
+        <p class="item-meta" style="margin-top:0;">
+          Mensuel : répartition sur 4 semaines puis les jours. Trimestriel et plus : répartition sur les mois, puis 4 semaines par mois et les jours.
+          Les scores du quartile supérieur sont privilégiés le samedi. Les périodes d'activité et tâches contraintes sont respectées.
+          Ce lissage structurel repart de la prochaine période et n'utilise ni fenêtres glissantes ni tolérances;
+          gardez le lisseur ci-dessus pour les ajustements à court terme et les retards.
+        </p>
+        <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
+        <div id="structuralRebalanceChanges" class="rebalance-changes"></div>
       </div>
 
       <div class="card compact-card admin-only-card" style="border-color:var(--danger);" data-admin-group="maintenance">
@@ -1015,7 +1033,7 @@
     <div class="form-row">
       <label class="field-label">Points <input id="newTaskPoints" type="number" min="5" step="5" value="20" /></label>
       <label class="field-label">Bonus enfant <input id="newTaskBonus" type="number" min="0" step="5" value="5" /></label>
-      <label class="field-label">Échéance <input id="newTaskDue" type="date" /></label>
+      <label class="field-label">Échéance (vide = équilibrée automatiquement) <input id="newTaskDue" type="date" /></label>
     </div>
     <div class="form-row">
       <label class="field-label">Période du <input id="newTaskStartDate" type="date" /></label>
@@ -1354,7 +1372,7 @@
   function escapeHtml(str) { return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function setWindowPreset(startMmdd, endMmdd) { const yr = new Date().getFullYear(); document.getElementById('newTaskStartDate').value = `${yr}-${startMmdd}`; document.getElementById('newTaskEndDate').value = `${yr}-${endMmdd}`; }
   function openAddTask() {
-    document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0];
+    document.getElementById('newTaskDue').value = '';
     if (!document.getElementById('newTaskStartDate').value) setWindowPreset('01-01', '12-31');
     document.getElementById('newTaskIcon').value = getLibraryList('chore')[0]?.slug || 'broom';
     renderIconPicker('newTaskIconPicker', 'newTaskIcon', 'chore');
@@ -1620,7 +1638,7 @@
     const ftEl = document.getElementById('filterTaskTitle'); if (ftEl) ftEl.value = '';
     hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear(); adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
     syncToggleBadges(); applyAdminSubtab(currentAdminSub);
-    document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0]; setWindowPreset('01-01', '12-31');
+    document.getElementById('newTaskDue').value = ''; setWindowPreset('01-01', '12-31');
     await loadSettings(); await loadMeta(); await loadDashboard(); await loadTasks();
     if (isAdult) await loadAdminData();
   }
@@ -1933,6 +1951,59 @@
     } catch (e) { showToast(e.message); }
   }
 
+  let structuralRebalancePlan = null;
+  async function loadStructuralRebalancePreview() {
+    if (currentUser?.role !== 'admin') return;
+    const summary = document.getElementById('structuralRebalanceSummary');
+    const changesList = document.getElementById('structuralRebalanceChanges');
+    const button = document.getElementById('applyStructuralRebalanceBtn');
+    try {
+      structuralRebalancePlan = await api('/api/planner/structural-rebalance/preview');
+      const plan = structuralRebalancePlan;
+      summary.innerHTML = `
+        <div class="rebalance-metric">Tâches concernées : <strong>${plan.eligible_count}</strong></div>
+        <div class="rebalance-metric">Déplacements proposés : <strong>${plan.changes_count}</strong></div>
+        <div class="rebalance-metric">Fixes (contraintes) : <strong>${plan.constrained_excluded}</strong></div>
+        <div class="rebalance-metric">Fréquences plus courtes : <strong>${plan.short_interval_excluded}</strong></div>
+      `;
+      changesList.innerHTML = plan.changes.length
+        ? plan.changes.map(change => `
+            <div class="value-row static">
+              <div class="value-row-main">
+                <span>${escapeHtml(change.title)}</span>
+                <span class="badge">${escapeHtml(change.zone)}</span>
+                <span class="badge">${escapeHtml(change.frequency)}</span>
+                <span class="value-row-sub">${change.points} pts</span>
+              </div>
+              <div class="value-row-right">
+                <span class="value-row-sub">${change.old_due} → <strong>${change.new_due}</strong> (${change.delta_days > 0 ? '+' : ''}${change.delta_days} j)</span>
+              </div>
+            </div>
+          `).join('')
+        : '<div class="value-row static"><span class="value-row-sub">Aucun déplacement proposé.</span></div>';
+      button.disabled = !(plan.changes_count > 0);
+    } catch (e) {
+      structuralRebalancePlan = null;
+      summary.innerHTML = `<span class="item-meta">${escapeHtml(e.message)}</span>`;
+      changesList.innerHTML = '';
+      button.disabled = true;
+    }
+  }
+
+  async function applyStructuralRebalance() {
+    const count = structuralRebalancePlan?.changes_count || 0;
+    if (!count || currentUser?.role !== 'admin') return;
+    const confirmed = window.confirm(
+      `Répartir ${count} échéance(s) mensuelle(s) ou plus longue(s) sur leur prochaine période complète ? Les tâches contraintes et les périodes d'activité seront respectées.`
+    );
+    if (!confirmed) return;
+    try {
+      const result = await api('/api/planner/structural-rebalance/apply', { method: 'POST' });
+      showToast(`Répartition appliquée (${result.applied_count} tâche(s) déplacée(s))`);
+      await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard(), loadStructuralRebalancePreview()]);
+    } catch (e) { showToast(e.message); }
+  }
+
   async function loadTasks() {
     const query = (currentUser.role === 'admin' && includeOutOfSeason) ? '?include_out_of_season=true' : '';
     const [taskRows, prefRows] = await Promise.all([api(`/api/tasks${query}`), api('/api/preferences')]);
@@ -2076,9 +2147,9 @@
         start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), points: parseInt(document.getElementById('newTaskPoints').value, 10) || 20,
         child_bonus: parseInt(document.getElementById('newTaskBonus').value, 10) || 0, icon: document.getElementById('newTaskIcon').value || 'broom',
         is_constrained: document.getElementById('newTaskConstrained').checked ? 1 : 0,
-        next_due: document.getElementById('newTaskDue').value || new Date().toISOString().split('T')[0],
+        next_due: document.getElementById('newTaskDue').value || null,
       }) });
-      document.getElementById('newTaskTitle').value = ''; closeAddTask(); showToast('Tâche ajoutée'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
+      document.getElementById('newTaskTitle').value = ''; document.getElementById('newTaskDue').value = ''; closeAddTask(); showToast('Tâche ajoutée'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
     } catch (e) { showToast(e.message); }
   }
   async function completeTask(taskId) {
