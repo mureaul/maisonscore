@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v19.1.0</title>
+  <title>MaisonScore v19.1.1</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -600,21 +600,29 @@
     <section id="tab-admin" class="hidden">
       <div class="subtabs" id="adminSubtabs">
         <button type="button" class="active" data-sub="all">Tout</button>
-        <button type="button" data-sub="tasks">Tâches</button>
         <button type="button" data-sub="members">Membres</button>
-        <button type="button" data-sub="bonus">Bonus potentiel</button>
+        <button type="button" data-sub="tasks">Tâches</button>
+        <button type="button" data-sub="rewards">Challenge</button>
         <button type="button" data-sub="levels">Niveaux</button>
         <button type="button" data-sub="zones">Zones</button>
-        <button type="button" data-sub="frequencies">Fréquences &amp; seuils</button>
-        <button type="button" data-sub="rewards">Challenges</button>
+        <button type="button" data-sub="bonus">Pondération</button>
         <button type="button" data-sub="library">Bibliothèques</button>
-        <button type="button" data-sub="maintenance">Maintenance &amp; sauvegardes</button>
+        <button type="button" data-sub="backups">Sauvegardes</button>
+        <button type="button" data-sub="maintenance">Maintenance</button>
+      </div>
+
+      <div class="card compact-card" data-admin-group="members">
+        <h2>
+          <span class="card-title-left">Membres, Memoji, couleurs &amp; mots de passe <span class="badge" id="membersCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un membre" onclick="openMetaModal('member', 'create')">+</button></span>
+        </h2>
+        <div id="membersList" class="value-list"></div>
       </div>
 
       <div class="card compact-card" data-admin-group="tasks">
         <h2>
           <span class="card-title-left">Toutes les tâches (édition modale) <span class="badge" id="adminTasksCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une tâche" onclick="openAddTask()">+</button></span>
+          <span class="card-title-actions"><button type="button" class="icon-action" id="toggleAllAdminTasksBtn" title="Tout déplier" aria-label="Tout déplier" onclick="toggleAllAdminTasks()"></button><button type="button" class="icon-plus" title="Ajouter une tâche" onclick="openAddTask()">+</button></span>
         </h2>
         <div class="planner-toolbar" style="margin-bottom:10px;">
           <div class="planner-filters" style="flex:1;">
@@ -629,55 +637,7 @@
             </select>
           </div>
         </div>
-        <div id="adminTasksList" class="value-list"></div>
-      </div>
-
-      <div class="card compact-card" data-admin-group="members">
-        <h2>
-          <span class="card-title-left">Membres, Memoji, couleurs &amp; mots de passe <span class="badge" id="membersCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un membre" onclick="openMetaModal('member', 'create')">+</button></span>
-        </h2>
-        <div id="membersList" class="value-list"></div>
-      </div>
-
-      <div class="card compact-card" data-admin-group="bonus">
-        <h2>
-          <span class="card-title-left">Pondération bonus enfant dans le potentiel <span class="badge bonus-kid" id="bonusPercentBadge">100%</span></span>
-        </h2>
-        <div class="bonus-setting-row">
-          <p class="item-meta" style="flex:1 1 280px;margin-top:0;">
-            Potentiel = somme des scores de base (sans bonus enfant) + <strong>X %</strong> de la somme des bonus enfant sur la période.
-          </p>
-          <div class="bonus-controls">
-            <input id="bonusPercentRange" type="range" min="0" max="100" step="5" value="100" oninput="syncBonusPercent('range')" />
-            <input id="bonusPercentInput" type="number" min="0" max="100" step="1" value="100" oninput="syncBonusPercent('input')" />
-            <button type="button" class="primary" onclick="saveBonusPotentialPercent()">Enregistrer</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card compact-card" data-admin-group="levels">
-        <h2>
-          <span class="card-title-left">Niveaux (triés par index croissant) <span class="badge" id="levelsCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un niveau" onclick="openMetaModal('level', 'create')">+</button></span>
-        </h2>
-        <div id="levelsList" class="value-list"></div>
-      </div>
-
-      <div class="card compact-card" data-admin-group="zones">
-        <h2>
-          <span class="card-title-left">Zones &amp; affectation aux niveaux <span class="badge" id="zonesCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une zone" onclick="openMetaModal('zone', 'create')">+</button></span>
-        </h2>
-        <div id="zonesList" class="value-list"></div>
-      </div>
-
-      <div class="card compact-card" data-admin-group="frequencies">
-        <h2>
-          <span class="card-title-left">Fréquences &amp; seuils de favoris (triées par nb de jours) <span class="badge" id="freqsCountBadge">0</span></span>
-          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une fréquence" onclick="openMetaModal('frequency', 'create')">+</button></span>
-        </h2>
-        <div id="frequenciesList" class="value-list"></div>
+        <div id="adminTasksList" class="level-groups"></div>
       </div>
 
       <div class="card compact-card" data-admin-group="rewards">
@@ -713,6 +673,46 @@
         </div>
       </div>
 
+      <div class="card compact-card" data-admin-group="levels">
+        <h2>
+          <span class="card-title-left">Niveaux (triés par index croissant) <span class="badge" id="levelsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter un niveau" onclick="openMetaModal('level', 'create')">+</button></span>
+        </h2>
+        <div id="levelsList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="zones">
+        <h2>
+          <span class="card-title-left">Zones &amp; affectation aux niveaux <span class="badge" id="zonesCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une zone" onclick="openMetaModal('zone', 'create')">+</button></span>
+        </h2>
+        <div id="zonesList" class="value-list"></div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="bonus">
+        <h2>
+          <span class="card-title-left">Pondération bonus enfant dans le potentiel <span class="badge bonus-kid" id="bonusPercentBadge">100%</span></span>
+        </h2>
+        <div class="bonus-setting-row">
+          <p class="item-meta" style="flex:1 1 280px;margin-top:0;">
+            Potentiel = somme des scores de base (sans bonus enfant) + <strong>X %</strong> de la somme des bonus enfant sur la période.
+          </p>
+          <div class="bonus-controls">
+            <input id="bonusPercentRange" type="range" min="0" max="100" step="5" value="100" oninput="syncBonusPercent('range')" />
+            <input id="bonusPercentInput" type="number" min="0" max="100" step="1" value="100" oninput="syncBonusPercent('input')" />
+            <button type="button" class="primary" onclick="saveBonusPotentialPercent()">Enregistrer</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card compact-card" data-admin-group="frequencies">
+        <h2>
+          <span class="card-title-left">Fréquences &amp; seuils de favoris (triées par nb de jours) <span class="badge" id="freqsCountBadge">0</span></span>
+          <span class="card-title-actions"><button type="button" class="icon-plus" title="Ajouter une fréquence" onclick="openMetaModal('frequency', 'create')">+</button></span>
+        </h2>
+        <div id="frequenciesList" class="value-list"></div>
+      </div>
+
       <div class="card compact-card" data-admin-group="library">
         <h2>
           <span class="card-title-left">Bibliothèque d'icônes — Tâches ménagères &amp; entretien <span class="badge" id="choreLibCount">0</span></span>
@@ -737,8 +737,7 @@
         <div id="avatarLibraryGrid" class="library-grid"></div>
       </div>
 
-      <!-- Sauvegarde & purge base de données (Admin uniquement) -->
-      <div class="card compact-card admin-only-card" style="border-color:var(--blue);" data-admin-group="maintenance">
+      <div class="card compact-card admin-only-card" style="border-color:var(--blue);" data-admin-group="backups">
         <h2 style="color:var(--blue);">
           <span class="card-title-left">Sauvegarde &amp; purge base de données <span class="badge">SQLite</span></span>
         </h2>
@@ -777,10 +776,9 @@
         <div id="dbBackupList" class="value-list" style="margin-top:10px;"></div>
       </div>
 
-      <!-- Sauvegarde code source vers GitHub (Admin uniquement) -->
-      <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="maintenance">
+      <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.1.0</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.1.1</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1039,6 +1037,8 @@
   let metaSnapshot = null, hierarchyInitialized = false;
   const collapsedLevels = new Set(), collapsedZones = new Set();
   let visibleLevelKeys = [], visibleZoneKeys = [];
+  const collapsedAdminLevels = new Set(), collapsedAdminZones = new Set();
+  let adminVisibleLevelKeys = [], adminVisibleZoneKeys = [], adminHierarchyInitialized = false;
 
   const PERIOD_LABELS = { week: 'Hebdo', month: 'Mensuel', year: 'Annuel' };
   const PERIOD_ORDER = { week: 1, month: 2, year: 3 };
@@ -1318,6 +1318,7 @@
   async function doLogout() {
     if (token) await fetch('/api/logout', { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } }).catch(() => {});
     token = ''; currentUser = null; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear();
+    adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
     localStorage.removeItem('ms_token'); document.getElementById('appView').classList.add('hidden'); document.getElementById('loginView').classList.remove('hidden'); loadPublicMembers();
   }
   async function loadMeta() {
@@ -1365,7 +1366,7 @@
     document.getElementById('toggleAddTaskBtn').classList.toggle('hidden', !isAdult);
     document.querySelectorAll('.admin-only-card').forEach(el => el.classList.toggle('hidden', !isAdmin));
     closeAddTask(); closeMetaModal(); closeIconModal(); closeScheduleCellModal();
-    includeOutOfSeason = false; taskPeriodFilter = 'all'; mineOnly = false; const fpEl = document.getElementById('filterPeriod'); if (fpEl) fpEl.value = 'all'; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear();
+    includeOutOfSeason = false; taskPeriodFilter = 'all'; mineOnly = false; const fpEl = document.getElementById('filterPeriod'); if (fpEl) fpEl.value = 'all'; hierarchyInitialized = false; collapsedLevels.clear(); collapsedZones.clear(); adminHierarchyInitialized = false; collapsedAdminLevels.clear(); collapsedAdminZones.clear();
     syncToggleBadges(); applyAdminSubtab(currentAdminSub);
     document.getElementById('newTaskDue').value = new Date().toISOString().split('T')[0]; setWindowPreset('01-01', '12-31');
     await loadSettings(); await loadMeta(); await loadDashboard(); await loadTasks();
@@ -1395,7 +1396,7 @@
       const grp = el.dataset.adminGroup;
       const isAdminCard = el.classList.contains('admin-only-card');
       const visible = isAdmin
-        ? (effectiveSub === 'all' || grp === effectiveSub)
+        ? (effectiveSub === 'all' || grp === effectiveSub || (effectiveSub === 'frequencies' && grp === 'bonus'))
         : (!isAdminCard && (grp === effectiveSub || (effectiveSub === 'rewards' && grp === 'rewards')));
       el.classList.toggle('hidden', !visible);
     });
@@ -1803,51 +1804,115 @@
     catch (e) { showToast(e.message); }
   }
 
+  function toggleAdminLevelCollapse(levelKey) {
+    if (collapsedAdminLevels.has(levelKey)) collapsedAdminLevels.delete(levelKey);
+    else collapsedAdminLevels.add(levelKey);
+    renderAdminTasks();
+  }
+  function toggleAdminZoneCollapse(zoneName) {
+    if (collapsedAdminZones.has(zoneName)) collapsedAdminZones.delete(zoneName);
+    else collapsedAdminZones.add(zoneName);
+    renderAdminTasks();
+  }
+  function toggleAllAdminTasks() {
+    if (!adminVisibleLevelKeys.length && !adminVisibleZoneKeys.length) return;
+    const allCollapsed = adminVisibleLevelKeys.every(k => collapsedAdminLevels.has(k)) && adminVisibleZoneKeys.every(z => collapsedAdminZones.has(z));
+    if (allCollapsed) { collapsedAdminLevels.clear(); collapsedAdminZones.clear(); }
+    else { adminVisibleLevelKeys.forEach(k => collapsedAdminLevels.add(k)); adminVisibleZoneKeys.forEach(z => collapsedAdminZones.add(z)); }
+    renderAdminTasks();
+  }
+  function syncAdminToggleAllButton() {
+    const btn = document.getElementById('toggleAllAdminTasksBtn');
+    if (!btn) return;
+    const allCollapsed = adminVisibleLevelKeys.every(k => collapsedAdminLevels.has(k)) && adminVisibleZoneKeys.every(z => collapsedAdminZones.has(z));
+    const label = allCollapsed ? 'Tout déplier' : 'Tout replier';
+    btn.innerHTML = allCollapsed ? EXPAND_ALL_SVG : COLLAPSE_ALL_SVG;
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  }
+
   function renderAdminTasks() {
     const search = (document.getElementById('adminTaskSearch')?.value || '').trim().toLowerCase();
     const zoneFilter = document.getElementById('adminTaskZoneFilter')?.value || '';
     const statusFilter = document.getElementById('adminTaskStatusFilter')?.value || 'all';
     const freqOrderMap = new Map(frequencies.map(f => [f.name, f.days_interval == null ? 999999 : Number(f.days_interval)]));
-    const filtered = adminTasks
-      .filter(t => {
-        if (zoneFilter && t.zone !== zoneFilter) return false;
-        if (statusFilter === 'active' && !t.active) return false;
-        if (statusFilter === 'inactive' && t.active) return false;
-        if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        const zCmp = String(a.zone || '').localeCompare(String(b.zone || ''), 'fr', { sensitivity: 'base' });
-        if (zCmp !== 0) return zCmp;
-        const da = freqOrderMap.has(a.frequency) ? freqOrderMap.get(a.frequency) : 999998;
-        const db = freqOrderMap.has(b.frequency) ? freqOrderMap.get(b.frequency) : 999998;
-        if (da !== db) return da - db;
-        const fCmp = String(a.frequency || '').localeCompare(String(b.frequency || ''), 'fr', { sensitivity: 'base' });
-        if (fCmp !== 0) return fCmp;
-        return String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' });
-      });
+    const filtered = adminTasks.filter(t => {
+      if (zoneFilter && t.zone !== zoneFilter) return false;
+      if (statusFilter === 'active' && !t.active) return false;
+      if (statusFilter === 'inactive' && t.active) return false;
+      if (search && !String(t.title || '').toLowerCase().includes(search) && !String(t.zone || '').toLowerCase().includes(search)) return false;
+      return true;
+    });
     document.getElementById('adminTasksCountBadge').textContent = `${filtered.length}/${adminTasks.length}`;
     const el = document.getElementById('adminTasksList');
     if (!filtered.length) {
+      adminVisibleLevelKeys = [];
+      adminVisibleZoneKeys = [];
+      syncAdminToggleAllButton();
       el.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche correspondante.</span></div>';
       return;
     }
-    el.innerHTML = filtered.map(t => `
-      <div class="value-row" onclick="openEditTask(${t.id})">
-        <div class="value-row-main">
-          ${renderEntityIcon(t.icon || 'broom', 'chore')}
-          <span>${escapeHtml(t.title)}</span>
-          <span class="badge">${escapeHtml(t.zone)}</span>
-          <span class="badge">${escapeHtml(t.frequency)}</span>
-          <span class="value-row-sub">Éch. ${escapeHtml(t.next_due)} • ${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>
-          ${!t.active ? '<span class="badge rejected">Inactive</span>' : ''}
-        </div>
-        <div class="value-row-right">
-          <span class="value-row-val">+${t.points} pts${t.child_bonus ? ` (+${t.child_bonus})` : ''}</span>
-          <span class="value-row-chevron">›</span>
-        </div>
-      </div>
-    `).join('');
+    const zoneMetaMap = new Map(zones.map(z => [z.name, z]));
+    const levelOrderMap = new Map(levels.map((l, idx) => [l.id, l.sort_order ?? idx]));
+    const levelNameMap = new Map(levels.map(l => [l.id, l.name]));
+    const groupedLevels = new Map();
+    for (const t of filtered) {
+      const zm = zoneMetaMap.get(t.zone), lvlId = zm?.level_id ?? null;
+      const lvlKey = lvlId != null ? `alvl_${lvlId}` : 'alvl_none';
+      const lvlName = lvlId != null ? (levelNameMap.get(lvlId) || 'Autres niveaux') : 'Autres niveaux';
+      const lvlOrder = lvlId != null ? (levelOrderMap.get(lvlId) ?? 999) : 999;
+      if (!groupedLevels.has(lvlKey)) groupedLevels.set(lvlKey, { key: lvlKey, name: lvlName, order: lvlOrder, zones: new Map() });
+      const lg = groupedLevels.get(lvlKey);
+      if (!lg.zones.has(t.zone)) lg.zones.set(t.zone, []);
+      lg.zones.get(t.zone).push(t);
+    }
+    const sortedLevels = [...groupedLevels.values()].sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+    adminVisibleLevelKeys = sortedLevels.map(l => l.key);
+    adminVisibleZoneKeys = [...new Set(filtered.map(t => t.zone))];
+    if (!adminHierarchyInitialized) {
+      adminVisibleLevelKeys.forEach(k => collapsedAdminLevels.add(k));
+      adminVisibleZoneKeys.forEach(z => collapsedAdminZones.add(z));
+      adminHierarchyInitialized = true;
+    }
+    syncAdminToggleAllButton();
+    el.innerHTML = sortedLevels.map(lg => {
+      const sortedZones = [...lg.zones.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr', { sensitivity: 'base' }));
+      let lvlCount = 0, lvlInactive = 0;
+      const zonesHtml = sortedZones.map(([zoneName, items]) => {
+        const ordered = [...items].sort((a, b) => {
+          const da = freqOrderMap.has(a.frequency) ? freqOrderMap.get(a.frequency) : 999998;
+          const db = freqOrderMap.has(b.frequency) ? freqOrderMap.get(b.frequency) : 999998;
+          if (da !== db) return da - db;
+          const fCmp = String(a.frequency || '').localeCompare(String(b.frequency || ''), 'fr', { sensitivity: 'base' });
+          if (fCmp !== 0) return fCmp;
+          return String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' });
+        });
+        const inactiveCount = ordered.filter(t => !t.active).length;
+        lvlCount += ordered.length;
+        lvlInactive += inactiveCount;
+        const zCollapsed = collapsedAdminZones.has(zoneName);
+        const rowsHtml = ordered.map(t => `
+          <div class="value-row" onclick="openEditTask(${t.id})">
+            <div class="value-row-main">
+              ${renderEntityIcon(t.icon || 'broom', 'chore')}
+              <span>${escapeHtml(t.title)}</span>
+              <span class="badge">${escapeHtml(t.frequency)}</span>
+              <span class="value-row-sub">Éch. ${escapeHtml(t.next_due)} • ${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>
+              ${!t.active ? '<span class="badge rejected">Inactive</span>' : ''}
+            </div>
+            <div class="value-row-right">
+              <span class="value-row-val">+${t.points} pts${t.child_bonus ? ` (+${t.child_bonus})` : ''}</span>
+              <span class="value-row-chevron">›</span>
+            </div>
+          </div>
+        `).join('');
+        return `<div class="zone-group ${zCollapsed ? 'collapsed' : ''}"><div class="zone-header" data-admin-zone="${escapeHtml(zoneName)}"><div class="zone-header-left"><span class="zone-caret">▾</span><span>${escapeHtml(zoneName)}</span><span class="badge">${ordered.length}</span>${inactiveCount ? `<span class="badge rejected">${inactiveCount} inactive(s)</span>` : ''}</div></div><div class="zone-items">${rowsHtml}</div></div>`;
+      }).join('');
+      const lCollapsed = collapsedAdminLevels.has(lg.key);
+      return `<div class="level-group ${lCollapsed ? 'collapsed' : ''}"><div class="level-header" data-admin-level="${escapeHtml(lg.key)}"><div class="level-header-left"><span class="level-caret">▾</span><span>${escapeHtml(lg.name)}</span><span class="badge">${lvlCount}</span>${lvlInactive ? `<span class="badge rejected">${lvlInactive} inactive(s)</span>` : ''}</div></div><div class="level-body"><div class="zone-groups">${zonesHtml}</div></div></div>`;
+    }).join('');
+    el.querySelectorAll('.level-header[data-admin-level]').forEach(h => h.addEventListener('click', () => toggleAdminLevelCollapse(h.dataset.adminLevel)));
+    el.querySelectorAll('.zone-header[data-admin-zone]').forEach(h => h.addEventListener('click', () => toggleAdminZoneCollapse(h.dataset.adminZone)));
   }
   async function loadAdminTasks() {
     if (!isAdultUser()) return;
@@ -1947,95 +2012,107 @@
     document.getElementById('zonesList').innerHTML = zones.map(z => `<div class="value-row" onclick="openMetaModal('zone', 'edit', ${z.id})"><div class="value-row-main"><span>${escapeHtml(z.name)}</span><span class="value-row-sub">(${escapeHtml(z.level_name || '—')})</span></div><div class="value-row-right"><span class="value-row-chevron">›</span></div></div>`).join('');
     document.getElementById('freqsCountBadge').textContent = frequencies.length;
     document.getElementById('frequenciesList').innerHTML = frequencies.map(f => `<div class="value-row" onclick="openMetaModal('frequency', 'edit', ${f.id})"><div class="value-row-main"><span>${escapeHtml(f.name)}</span><span class="value-row-sub">${f.days_interval ? `${f.days_interval} j` : 'unique'}</span></div><div class="value-row-right"><span class="value-row-val">seuil ${f.min_count ?? 3}×</span><span class="value-row-chevron">›</span></div></div>`).join('');
-    rewardsAdmin = (await api('/api/rewards')).sort((a, b) => (PERIOD_ORDER[a.period] || 99) - (PERIOD_ORDER[b.period] || 99) || a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
+    rewardsAdmin = await api('/api/rewards');
     document.getElementById('rewardsCountBadge').textContent = rewardsAdmin.length;
     document.getElementById('adminRewardsList').innerHTML = rewardsAdmin.map(r => `<div class="value-row" onclick="openMetaModal('reward', 'edit', ${r.id})"><div class="value-row-main">${renderEntityIcon(r.icon || 'trophy', 'challenge')}<span>${escapeHtml(r.label)}</span><span class="badge">${PERIOD_LABELS[r.period] || r.period}</span></div><div class="value-row-right"><span class="value-row-val">${r.target_percent}%</span><span class="value-row-chevron">›</span></div></div>`).join('');
-    await loadSchedulePlanner();
     if (currentUser.role === 'admin') await loadBackupAdmin();
+    await loadSchedulePlanner();
   }
 
-  function setPlannerPeriod(period) {
+  async function setPlannerPeriod(period) {
     plannerPeriod = period;
     document.querySelectorAll('#plannerPeriodBtns button').forEach(b => b.classList.toggle('active', b.dataset.plannerPeriod === period));
-    loadSchedulePlanner();
+    await loadSchedulePlanner();
   }
   async function loadSchedulePlanner() {
     scheduleData = await api(`/api/rewards/schedules?period=${plannerPeriod}&years_ahead=2`);
-    const filterSel = document.getElementById('plannerRewardFilter'), prevFilter = filterSel.value;
+    const filterSel = document.getElementById('plannerRewardFilter'), prevVal = filterSel.value;
     filterSel.innerHTML = '<option value="">Tous les challenges</option>' + (scheduleData.rewards || []).map(r => `<option value="${r.id}">${escapeHtml(r.label)} (${r.target_percent}%)</option>`).join('');
-    if ((scheduleData.rewards || []).some(r => String(r.id) === prevFilter)) filterSel.value = prevFilter;
-    else filterSel.value = '';
+    if ((scheduleData.rewards || []).some(r => String(r.id) === prevVal)) filterSel.value = prevVal;
+    const explicitCount = (scheduleData.slots || []).filter(s => s.is_explicit).length;
+    document.getElementById('plannerPlannedBadge').textContent = `${explicitCount} manuels / ${(scheduleData.slots || []).length}`;
     renderSchedulePlanner();
   }
   function renderSchedulePlanner() {
-    const slots = scheduleData.slots || [], rewardFilter = document.getElementById('plannerRewardFilter')?.value || '', modeFilter = document.getElementById('plannerFilterMode')?.value || 'all';
-    const explicitCount = slots.filter(s => s.is_explicit).length;
-    document.getElementById('plannerPlannedBadge').textContent = `${explicitCount} manuels / ${slots.length}`;
-    const grid = document.getElementById('schedulePlannerGrid');
-    if (!slots.length) { grid.innerHTML = '<p class="item-meta" style="padding:12px;">Aucune période disponible.</p>'; return; }
+    const rewardFilter = document.getElementById('plannerRewardFilter').value, modeFilter = document.getElementById('plannerFilterMode').value;
+    const grid = document.getElementById('schedulePlannerGrid'), slots = scheduleData.slots || [];
+    if (!slots.length) { grid.innerHTML = '<p class="item-meta">Aucune itération disponible.</p>'; return; }
     grid.innerHTML = slots.map(slot => {
-      const assignments = slot.assignments || [], count = assignments.length, isExplicit = !!slot.is_explicit, isCurrent = !!slot.is_current;
+      const assignments = slot.assignments || [], isExplicit = !!slot.is_explicit, count = assignments.length;
       const matchesReward = !rewardFilter || assignments.some(a => String(a.reward_id) === rewardFilter);
       const matchesMode = modeFilter === 'all' || (modeFilter === 'explicit' && isExplicit) || (modeFilter === 'default' && !isExplicit);
-      const isDimmed = !(matchesReward && matchesMode), isMatched = !!(rewardFilter && matchesReward);
-      const namesHtml = assignments.length ? assignments.slice(0, 3).map(a => `<div class="slot-name-item">${a.is_catalog === 0 ? '★ ' : ''}${escapeHtml(a.label)} (${a.target_percent}%)</div>`).join('') + (assignments.length > 3 ? `<div class="slot-sub">+${assignments.length - 3} autre(s)</div>` : '') : '<div class="slot-sub">Aucun challenge</div>';
-      return `<button type="button" class="slot-cell ${isCurrent ? 'is-current' : ''} ${isExplicit ? 'is-explicit' : ''} ${isMatched ? 'is-matched' : ''} ${isDimmed ? 'is-dimmed' : ''}" onclick="openScheduleCellModal('${escapeHtml(slot.period_key)}')" title="${escapeHtml(slot.range_label)}"><div class="slot-top"><span class="slot-key">${escapeHtml(slot.label)}</span><span class="slot-count ${isExplicit ? 'multi' : ''}">${count}</span></div><div class="slot-sub">${escapeHtml(slot.range_label)}</div><div class="slot-names">${namesHtml}</div><div class="slot-footer"><span class="badge ${isExplicit ? 'pref' : ''}">${isExplicit ? 'Manuel' : 'Défaut'}</span>${isCurrent ? '<span class="badge done">Actuel</span>' : ''}</div></button>`;
+      const isMatched = !!(rewardFilter && matchesReward), isDimmed = !(matchesReward && matchesMode);
+      const namesHtml = assignments.length ? assignments.slice(0, 3).map(a => `<div class="slot-name-item" title="${escapeHtml(a.label)} (${a.target_percent}%)">${escapeHtml(a.label)} <span style="color:var(--amber);font-weight:700;">${a.target_percent}%</span></div>`).join('') + (assignments.length > 3 ? `<div class="slot-sub">+${assignments.length - 3} autre(s)</div>` : '') : '<div class="slot-sub">Aucun challenge</div>';
+      const modeBadge = isExplicit ? '<span class="badge pref">Manuel</span>' : '<span class="badge">Défaut</span>';
+      return `<button type="button" class="slot-cell ${slot.is_current ? 'is-current' : ''} ${isExplicit ? 'is-explicit' : ''} ${isMatched ? 'is-matched' : ''} ${isDimmed ? 'is-dimmed' : ''}" onclick="openScheduleCellModal('${escapeHtml(slot.period_key)}')" title="${escapeHtml(slot.period_key)} — ${escapeHtml(slot.range_label)}"><div class="slot-top"><span class="slot-key">${escapeHtml(slot.label)}</span><span class="slot-count ${count > 1 ? 'multi' : ''}">${count}×</span></div><div class="slot-sub">${escapeHtml(slot.range_label)}</div><div class="slot-names">${namesHtml}</div><div class="slot-footer">${modeBadge}${slot.is_current ? '<span class="badge done">Actuel</span>' : ''}</div></button>`;
     }).join('');
   }
   function openScheduleCellModal(periodKey) {
     const slot = (scheduleData.slots || []).find(s => s.period_key === periodKey); if (!slot) return;
     activeModalSlotKey = periodKey;
-    document.getElementById('cellModalTitle').textContent = `${PERIOD_LABELS[plannerPeriod] || plannerPeriod} — ${slot.label} (${periodKey})`;
-    document.getElementById('cellModalSub').textContent = slot.range_label;
+    document.getElementById('cellModalTitle').textContent = `${PERIOD_LABELS[plannerPeriod] || plannerPeriod} — ${slot.period_key}`;
+    document.getElementById('cellModalSub').textContent = `${slot.range_label} • ${slot.is_explicit ? 'Planification manuelle' : 'Alternance par défaut'}`;
     document.getElementById('customCellLabel').value = ''; document.getElementById('customCellPercent').value = '80';
-    const selectedSet = new Set((slot.explicit_reward_ids || []).map(Number)), catalog = scheduleData.rewards || [], customAssigned = (slot.assignments || []).filter(a => a.is_catalog === 0);
-    const catalogHtml = catalog.map(r => { const checked = selectedSet.has(Number(r.id)); return `<label class="modal-check-item ${checked ? 'checked' : ''}"><input type="checkbox" value="${r.id}" ${checked ? 'checked' : ''} onchange="this.closest('.modal-check-item').classList.toggle('checked', this.checked)" />${renderEntityIcon(r.icon || 'trophy', 'challenge')}<div style="flex:1;min-width:0;"><div><strong>${escapeHtml(r.label)}</strong></div><div class="item-meta">Catalogue • ${r.target_percent}%</div></div></label>`; }).join('');
-    const customHtml = customAssigned.map(a => `<label class="modal-check-item checked"><input type="checkbox" value="${a.reward_id}" checked onchange="this.closest('.modal-check-item').classList.toggle('checked', this.checked)" />${renderEntityIcon(a.icon || 'trophy', 'challenge')}<div style="flex:1;min-width:0;"><div><strong>★ ${escapeHtml(a.label)}</strong></div><div class="item-meta">Hors catalogue • ${a.target_percent}%</div></div></label>`).join('');
-    document.getElementById('cellModalChecklist').innerHTML = (catalogHtml + customHtml) || '<p class="item-meta">Aucun challenge dans le catalogue pour cette période.</p>';
+    const selectedIds = new Set(slot.is_explicit ? (slot.explicit_reward_ids || []).map(Number) : []);
+    const catalogRewards = scheduleData.rewards || [], extraAssignments = (slot.assignments || []).filter(a => Number(a.is_catalog) === 0);
+    const items = [
+      ...catalogRewards.map(r => ({ id: Number(r.id), label: r.label, target_percent: r.target_percent, icon: r.icon, isCustom: false })),
+      ...extraAssignments.map(a => ({ id: Number(a.reward_id), label: a.label, target_percent: a.target_percent, icon: a.icon, isCustom: true })),
+    ];
+    document.getElementById('cellModalChecklist').innerHTML = items.length ? items.map(item => {
+      const checked = selectedIds.has(item.id);
+      return `<label class="modal-check-item ${checked ? 'checked' : ''}"><input type="checkbox" value="${item.id}" ${checked ? 'checked' : ''} onchange="this.closest('.modal-check-item').classList.toggle('checked', this.checked)" />${renderEntityIcon(item.icon || 'trophy', 'challenge')}<div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:0.9rem;">${escapeHtml(item.label)}</div><div class="item-meta" style="margin-top:2px;">Objectif ${item.target_percent}%${item.isCustom ? ' • <span class="badge pref">Hors catalogue</span>' : ''}</div></div></label>`;
+    }).join('') : '<p class="item-meta">Aucun challenge dans le catalogue pour cette période.</p>';
     document.getElementById('scheduleCellModal').classList.remove('hidden');
   }
   function closeScheduleCellModal() { activeModalSlotKey = ''; document.getElementById('scheduleCellModal').classList.add('hidden'); }
-  function getCheckedModalRewardIds() { return [...document.querySelectorAll('#cellModalChecklist input[type="checkbox"]:checked')].map(cb => parseInt(cb.value, 10)).filter(n => !Number.isNaN(n)); }
-  async function saveScheduleCellModal() {
-    if (!activeModalSlotKey) return;
-    try { await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids: getCheckedModalRewardIds() }) }); showToast(`Planification enregistrée (${activeModalSlotKey})`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]); }
-    catch (e) { showToast(e.message); }
-  }
-  async function resetCellToDefault() {
-    if (!activeModalSlotKey) return;
-    try { await api(`/api/rewards/schedules?period=${plannerPeriod}&period_key=${encodeURIComponent(activeModalSlotKey)}`, { method: 'DELETE' }); showToast(`Retour à l'alternance par défaut (${activeModalSlotKey})`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]); }
-    catch (e) { showToast(e.message); }
-  }
+  function getCheckedModalRewardIds() { return [...document.querySelectorAll('#cellModalChecklist input[type="checkbox"]:checked')].map(cb => Number(cb.value)); }
   async function addCustomChallengeToCell() {
     if (!activeModalSlotKey) return;
     const label = document.getElementById('customCellLabel').value.trim(), target_percent = parseInt(document.getElementById('customCellPercent').value, 10) || 80;
     if (!label) return showToast('Saisissez un intitulé de challenge');
+    const currentChecked = getCheckedModalRewardIds();
     try {
       const created = await api('/api/rewards/schedules/custom', { method: 'POST', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, target_percent, label, icon: getLibraryList('challenge')[0]?.slug || 'trophy' }) });
-      const currentIds = getCheckedModalRewardIds(); if (!currentIds.includes(created.reward_id)) currentIds.push(created.reward_id);
-      await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids: currentIds }) });
-      showToast('Challenge hors catalogue ajouté'); await loadSchedulePlanner(); openScheduleCellModal(activeModalSlotKey); await loadDashboard();
+      const nextIds = [...new Set([...currentChecked, Number(created.reward_id)])];
+      await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids: nextIds }) });
+      showToast('Challenge ponctuel ajouté'); await loadSchedulePlanner(); openScheduleCellModal(activeModalSlotKey); await loadDashboard();
     } catch (e) { showToast(e.message); }
   }
-  async function repeatCellAhead(count) {
+  async function saveScheduleCellModal() {
     if (!activeModalSlotKey) return;
-    const ids = getCheckedModalRewardIds(); if (!ids.length) return showToast('Cochez au moins un challenge à reconduire');
-    const slots = scheduleData.slots || [], startIdx = slots.findIndex(s => s.period_key === activeModalSlotKey); if (startIdx < 0) return;
-    const targetSlots = slots.slice(startIdx, startIdx + count);
+    const reward_ids = getCheckedModalRewardIds();
     try {
-      for (const s of targetSlots) await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: s.period_key, reward_ids: ids }) });
-      showToast(`Reconduit sur ${targetSlots.length} période(s)`); closeScheduleCellModal(); await Promise.all([loadSchedulePlanner(), loadDashboard()]);
+      if (!reward_ids.length) await api(`/api/rewards/schedules?period=${plannerPeriod}&period_key=${encodeURIComponent(activeModalSlotKey)}`, { method: 'DELETE' });
+      else await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: activeModalSlotKey, reward_ids }) });
+      closeScheduleCellModal(); showToast('Planification enregistrée'); await Promise.all([loadSchedulePlanner(), loadDashboard()]);
     } catch (e) { showToast(e.message); }
   }
-
-  async function purgeHistory() { if (!confirm("Supprimer définitivement tout l'historique ?")) return; const res = await api('/api/logs/purge', { method: 'DELETE' }); showToast(`${res.deleted} entrée(s) supprimée(s)`); await Promise.all([loadDashboard(), loadMonthlyChart(), loadTasks()]); }
+  async function resetCellToDefault() {
+    if (!activeModalSlotKey) return;
+    try { await api(`/api/rewards/schedules?period=${plannerPeriod}&period_key=${encodeURIComponent(activeModalSlotKey)}`, { method: 'DELETE' }); closeScheduleCellModal(); showToast('Retour à l\'alternance par défaut'); await Promise.all([loadSchedulePlanner(), loadDashboard()]); }
+    catch (e) { showToast(e.message); }
+  }
+  async function repeatCellAhead(count = 4) {
+    if (!activeModalSlotKey) return;
+    const slots = scheduleData.slots || [], idx = slots.findIndex(s => s.period_key === activeModalSlotKey); if (idx < 0) return;
+    const reward_ids = getCheckedModalRewardIds();
+    if (!reward_ids.length) return showToast('Cochez au moins un challenge à reconduire');
+    const targets = slots.slice(idx, Math.min(slots.length, idx + count));
+    try {
+      for (const s of targets) await api('/api/rewards/schedules', { method: 'PUT', body: JSON.stringify({ period: plannerPeriod, period_key: s.period_key, reward_ids }) });
+      closeScheduleCellModal(); showToast(`Reconduit sur ${targets.length} itérations`); await Promise.all([loadSchedulePlanner(), loadDashboard()]);
+    } catch (e) { showToast(e.message); }
+  }
+  async function purgeHistory() { if (!confirm("Supprimer définitivement tout l'historique et remettre les scores à zéro ?")) return; await api('/api/logs/purge', { method: 'DELETE' }); showToast('Historique purgé'); await Promise.all([loadDashboard(), loadTasks()]); }
 
   if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-  document.getElementById('loginPassword').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
   (async function boot() {
+    document.getElementById('metaSaveBtn').innerHTML = SAVE_ICON_SVG;
+    syncToggleAllButton();
+    syncAdminToggleAllButton();
     await loadPublicMembers();
-    if (!token) return;
-    try { currentUser = await api('/api/me'); await enterApp(); } catch { doLogout(); }
+    if (token) { try { currentUser = await api('/api/me'); await enterApp(); } catch { doLogout(); } }
   })();
 </script>
 </body>

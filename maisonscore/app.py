@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "19.1.0"
+APP_VERSION = "19.1.1"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -67,7 +67,7 @@ DEFAULT_CHILD_BONUS_POTENTIAL_PERCENT = 100
 
 DEFAULT_BACKUP_SETTINGS = {
     "backup_enabled": "1",
-    "backup_frequency": "daily",  # manual | hourly | daily | weekly | monthly
+    "backup_frequency": "daily",
     "backup_path": str(DATA_DIR / "backups"),
     "backup_keep_count": "14",
     "backup_last_run": "",
@@ -1246,7 +1246,6 @@ def health() -> dict:
     return {"status": "ok", "version": APP_VERSION}
 
 
-# --- Backup BDD + purge ---
 @app.get("/api/backup/settings")
 def get_backup_settings_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
     conn = get_conn()
@@ -1296,7 +1295,6 @@ def list_backups_ep(admin: sqlite3.Row = Depends(require_admin)) -> list[dict]:
     ]
 
 
-# --- Backup code source GitHub ---
 @app.get("/api/github-backup/settings")
 def get_github_backup_settings_ep(admin: sqlite3.Row = Depends(require_admin)) -> dict:
     conn = get_conn()
@@ -1330,7 +1328,6 @@ def run_github_backup_now_ep(force: bool = True, admin: sqlite3.Row = Depends(re
     return result
 
 
-# --- Endpoints existants ---
 @app.get("/api/settings")
 def get_settings(user: sqlite3.Row = Depends(get_current_user)) -> dict:
     conn = get_conn()
