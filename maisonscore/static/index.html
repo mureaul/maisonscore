@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.24</title>
+  <title>MaisonScore v20.1.25</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -882,7 +882,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.24</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.25</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -2145,6 +2145,14 @@
     const startDate = range.startDate, endDate = range.endDate;
     const startDay = range.windowStart, endDay = Math.max(startDay + 1, range.windowEnd);
     const visibleOccurrences = occurrences.filter(item => item.date >= startDate && item.date <= endDate);
+    const annualDailyTotals = new Map();
+    (plan.timeline || []).forEach(item => {
+      annualDailyTotals.set(
+        item.date,
+        (annualDailyTotals.get(item.date) || 0) + Number(item.points || 0)
+      );
+    });
+    const commonScaleMax = Math.max(1, ...annualDailyTotals.values());
     const groupsByFrequency = new Map();
     frequencyRows.forEach(item => {
       if (!groupsByFrequency.has(item.frequency)) {
@@ -2174,7 +2182,6 @@
         dailyTotals.set(item.date, (dailyTotals.get(item.date) || 0) + Number(item.points || 0));
       });
       const maxDailyPoints = Math.max(0, ...dailyTotals.values());
-      const scaleMax = Math.max(1, maxDailyPoints);
       const dailyStacks = [...byDate.entries()].map(([date, items]) => {
         const sortedItems = [...items].sort(
           (a, b) => Number(a.points || 0) - Number(b.points || 0) || a.title.localeCompare(b.title, 'fr')
@@ -2183,7 +2190,7 @@
           item,
           height: Math.max(
             minimumBarHeight,
-            (Number(item.points || 0) / scaleMax) * frequencyPlotHeight
+            (Number(item.points || 0) / commonScaleMax) * frequencyPlotHeight
           ),
         }));
         return { date, segments, height: segments.reduce((sum, segment) => sum + segment.height, 0) };
@@ -2301,7 +2308,7 @@
         ${scoreGrid}
         <text x="${left}" y="${scoreTop - 3}" fill="#93c5fd" font-size="10">Score hebdomadaire (pts de base)</text>
         ${weeklyScoreCurve}
-        <text x="${left}" y="${frequencyTop - 10}" fill="#cbd5e1" font-size="10">Échéances empilées par fréquence — hauteur minimale des barres : ${minimumBarHeight} px</text>
+        <text x="${left}" y="${frequencyTop - 10}" fill="#cbd5e1" font-size="10">Échelle commune : ${commonScaleMax} pts = ${frequencyPlotHeight} px — hauteur minimale des barres : ${minimumBarHeight} px</text>
         ${frequencyCharts}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
         <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
