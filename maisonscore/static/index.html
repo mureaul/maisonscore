@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.10</title>
+  <title>MaisonScore v20.1.11</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -850,7 +850,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.10</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.11</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1694,11 +1694,12 @@
 
   function sortTaskItems(items, sortMode) {
     const copy = [...items];
-    if (sortMode === 'points_desc') return copy.sort((a, b) => (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
-    if (sortMode === 'points_asc') return copy.sort((a, b) => (getTaskDisplayPoints(a) - getTaskDisplayPoints(b)) || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
-    if (sortMode === 'frequency') return copy.sort((a, b) => (a.frequency || '').localeCompare(b.frequency || '', 'fr') || a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title, 'fr'));
+    const planningDue = task => String(task.planning_due || task.next_due || '');
+    if (sortMode === 'points_desc') return copy.sort((a, b) => (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || planningDue(a).localeCompare(planningDue(b)) || a.title.localeCompare(b.title, 'fr'));
+    if (sortMode === 'points_asc') return copy.sort((a, b) => (getTaskDisplayPoints(a) - getTaskDisplayPoints(b)) || planningDue(a).localeCompare(planningDue(b)) || a.title.localeCompare(b.title, 'fr'));
+    if (sortMode === 'frequency') return copy.sort((a, b) => (a.frequency || '').localeCompare(b.frequency || '', 'fr') || planningDue(a).localeCompare(planningDue(b)) || a.title.localeCompare(b.title, 'fr'));
     if (sortMode === 'title') return copy.sort((a, b) => a.title.localeCompare(b.title, 'fr'));
-    return copy.sort((a, b) => a.next_due.localeCompare(b.next_due) || (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || a.title.localeCompare(b.title, 'fr'));
+    return copy.sort((a, b) => planningDue(a).localeCompare(planningDue(b)) || (getTaskDisplayPoints(b) - getTaskDisplayPoints(a)) || a.title.localeCompare(b.title, 'fr'));
   }
 
   async function loadDashboard() {
@@ -2035,14 +2036,15 @@
     const zoneFilter = document.getElementById('filterZone').value;
     const titleFilter = (document.getElementById('filterTaskTitle')?.value || '').trim().toLowerCase();
     const sortMode = document.getElementById('sortTasks').value;
-    const todayStr = new Date().toISOString().slice(0, 10);
     const todayDate = new Date();
+    const todayStr = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`;
     const periodCutoff = getTaskPeriodCutoff(taskPeriodFilter, todayDate);
     const isAdult = isAdultUser(), isChild = isChildUser();
     const filtered = tasks.filter(t => {
+      const planningDue = String(t.planning_due || t.next_due || '').slice(0, 10);
       if (zoneFilter && t.zone !== zoneFilter) return false;
       if (titleFilter && !String(t.title || '').toLowerCase().includes(titleFilter)) return false;
-      if (periodCutoff && String(t.next_due || '').slice(0, 10) > periodCutoff) return false;
+      if (periodCutoff && planningDue > periodCutoff) return false;
       return true;
     });
     const zoneMetaMap = new Map(zones.map(z => [z.name, z]));
@@ -2075,18 +2077,21 @@
       let lvlOverdueCount = 0, lvlTodayCount = 0, lvlTaskCount = 0;
       const zonesHtml = sortedZones.map(([zoneName, items]) => {
         const ordered = sortTaskItems(items, sortMode);
-        const overdueCount = ordered.filter(t => t.next_due < todayStr).length;
-        const todayCount = ordered.filter(t => t.next_due === todayStr).length;
+        const planningDueFor = t => String(t.planning_due || t.next_due || '').slice(0, 10);
+        const overdueCount = ordered.filter(t => planningDueFor(t) < todayStr).length;
+        const todayCount = ordered.filter(t => planningDueFor(t) === todayStr).length;
         lvlOverdueCount += overdueCount; lvlTodayCount += todayCount; lvlTaskCount += ordered.length;
         const zCollapsed = titleFilter ? false : collapsedZones.has(zoneName);
         const rowsHtml = ordered.map(t => {
-          const isOverdue = t.next_due < todayStr, isToday = t.next_due === todayStr, isPending = Number(t.pending_validation) === 1;
+          const planningDue = planningDueFor(t);
+          const isOverdue = planningDue < todayStr, isToday = planningDue === todayStr, isPending = Number(t.pending_validation) === 1;
           const pts = getTaskDisplayPoints(t), bonus = Number(t.child_bonus || 0);
           const titleClass = isAdult ? 'task-title editable' : 'task-title';
           const titleClick = isAdult ? `onclick="openEditTask(${t.id})"` : '';
           const metaBits = isChild ? '' : [
             `<span>${escapeHtml(t.frequency)}</span>`,
-            `<span class="${isOverdue ? 'due-overdue' : (isToday ? 'due-today-text' : '')}">Éch. ${escapeHtml(t.next_due)}</span>`,
+            `<span class="${isOverdue ? 'due-overdue' : (isToday ? 'due-today-text' : '')}">Éch. ${escapeHtml(planningDue)}</span>`,
+            t.planning_due_projected ? '<span class="badge">Occurrence projetée</span>' : '',
             `<span>${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>`,
             t.last_validated_at ? `<span>Validée ${formatShortDate(t.last_validated_at)}</span>` : '',
           ].filter(Boolean).join(' • ');
@@ -2094,7 +2099,7 @@
           const badgeBits = [
             isOverdue ? '<span class="badge overdue">En retard</span>' : (isToday ? '<span class="badge todo-now">Aujourd\'hui</span>' : ''),
             t.is_constrained ? '<span class="badge">Contrainte</span>' : '',
-            t.in_season === false ? '<span class="badge">Hors période</span>' : '',
+            t.planning_due_in_season === false ? '<span class="badge">Hors période</span>' : '',
             isPending ? '<span class="badge pending">En attente</span>' : '',
             (isAdult && bonus > 0) ? `<span class="badge bonus-kid">+${bonus} bonus</span>` : '',
           ].filter(Boolean).join('');

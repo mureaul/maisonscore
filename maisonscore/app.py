@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.10"
+APP_VERSION = "20.1.11"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1409,21 +1409,95 @@ def get_frequency_tolerance_map(conn: sqlite3.Connection) -> dict[str, Optional[
     return {r["name"]: r["tolerance_days"] for r in conn.execute("SELECT name, tolerance_days FROM frequencies").fetchall()}
 
 
-def period_end_for_frequency(today: date, frequency: str, days_interval: Optional[int]) -> Optional[date]:
+def period_bounds_for_frequency(
+    today: date,
+    frequency: str,
+    days_interval: Optional[int],
+) -> Optional[tuple[date, date]]:
     freq_low = (frequency or "").strip().lower()
     if "quotid" in freq_low or days_interval == 1:
-        return today
+        return today, today
     if "bi-hebdo" in freq_low or "bihebdo" in freq_low or "hebdo" in freq_low or (days_interval is not None and days_interval <= 14):
-        return today + timedelta(days=6 - today.weekday())
+        start = today - timedelta(days=today.weekday())
+        return start, start + timedelta(days=6)
     if "mensu" in freq_low or (days_interval is not None and days_interval <= 31):
-        return month_end_date(today.year, today.month)
+        start = today.replace(day=1)
+        return start, month_end_date(today.year, today.month)
     if "trim" in freq_low or (days_interval is not None and days_interval <= 100):
-        return month_end_date(today.year, ((today.month - 1) // 3 + 1) * 3)
+        first_month = ((today.month - 1) // 3) * 3 + 1
+        start = today.replace(month=first_month, day=1)
+        return start, month_end_date(today.year, first_month + 2)
     if "semes" in freq_low or (days_interval is not None and days_interval <= 200):
-        return month_end_date(today.year, 6 if today.month <= 6 else 12)
+        first_month = 1 if today.month <= 6 else 7
+        start = today.replace(month=first_month, day=1)
+        return start, month_end_date(today.year, first_month + 5)
     if "annu" in freq_low or (days_interval is not None and days_interval >= 300):
-        return date(today.year, 12, 31)
+        return date(today.year, 1, 1), date(today.year, 12, 31)
     return None
+
+
+def period_end_for_frequency(today: date, frequency: str, days_interval: Optional[int]) -> Optional[date]:
+    bounds = period_bounds_for_frequency(today, frequency, days_interval)
+    return bounds[1] if bounds else None
+
+
+def planning_due_for_task(
+    next_due_str: str,
+    frequency: str,
+    days_interval: Optional[int],
+    ref_date: date,
+    last_validated_at: Optional[str] = None,
+    history_start_date: Optional[date] = None,
+) -> Optional[date]:
+    try:
+        next_due = date.fromisoformat(str(next_due_str)[:10])
+    except ValueError:
+        return None
+
+    bounds = period_bounds_for_frequency(ref_date, frequency, days_interval)
+    if bounds is None:
+        return next_due
+    period_start, period_end = bounds
+    grace_days = max(1, min((period_end - period_start).days // 2, 7))
+    window_start = period_start - timedelta(days=grace_days)
+    if history_start_date:
+        window_start = max(window_start, history_start_date)
+    if window_start > period_end:
+        return None
+    if next_due > period_end:
+        if not days_interval or days_interval <= 0:
+            return None
+        days_back = (next_due - period_end).days
+        intervals_back = days_back // days_interval
+        if days_back % days_interval:
+            intervals_back += 1
+        first_candidate = next_due - timedelta(days=days_interval * intervals_back)
+        candidate_step = -days_interval
+    elif next_due < window_start:
+        if not days_interval or days_interval <= 0:
+            return None
+        days_forward = (window_start - next_due).days
+        intervals_forward = (days_forward + days_interval - 1) // days_interval
+        first_candidate = next_due + timedelta(days=days_interval * intervals_forward)
+        candidate_step = days_interval
+    else:
+        first_candidate = next_due
+        candidate_step = 0
+
+    try:
+        last_validated = date.fromisoformat(str(last_validated_at)[:10]) if last_validated_at else None
+    except ValueError:
+        last_validated = None
+    candidates: list[date] = []
+    current = first_candidate
+    while window_start <= current <= period_end:
+        candidates.append(current)
+        if candidate_step == 0:
+            break
+        current += timedelta(days=candidate_step)
+    if last_validated:
+        candidates = [candidate for candidate in candidates if candidate > last_validated]
+    return max(candidates) if candidates else None
 
 
 def is_in_frequency_period(next_due_str: str, frequency: str, freq_map: dict[str, Optional[int]], ref_date: Optional[date] = None) -> bool:
@@ -2427,16 +2501,39 @@ def list_tasks(zone: Optional[str] = None, include_inactive: bool = False, inclu
         query += " AND t.zone = ?"
         params.append(zone)
     query += " ORDER BY t.next_due ASC, t.points DESC"
-    rows = conn.execute(query, params).fetchall()
-    conn.close()
     today = date.today()
+    rows = conn.execute(query, params).fetchall()
+    first_completion = conn.execute(
+        "SELECT MIN(substr(created_at, 1, 10)) AS first_date FROM completion_logs WHERE status = 'approved'"
+    ).fetchone()["first_date"]
+    try:
+        history_start_date = date.fromisoformat(first_completion) if first_completion else today
+    except ValueError:
+        history_start_date = today
+    conn.close()
     show_all = is_adult and include_out_of_season
     result = []
     for r in rows:
         item = dict(r)
         item["in_season"] = is_in_validity_period(item["start_mmdd"], item["end_mmdd"], today)
-        item["in_current_frequency_period"] = is_in_frequency_period(item["next_due"], item["frequency"], freq_map, today)
-        if show_all or (item["in_season"] and item["in_current_frequency_period"]):
+        planning_due = planning_due_for_task(
+            item["next_due"],
+            item["frequency"],
+            freq_map.get(item["frequency"]),
+            today,
+            item["last_validated_at"],
+            history_start_date,
+        )
+        item["in_current_frequency_period"] = planning_due is not None
+        item["planning_due"] = planning_due.isoformat() if planning_due else item["next_due"]
+        item["planning_due_projected"] = bool(
+            planning_due and planning_due.isoformat() != str(item["next_due"])[:10]
+        )
+        item["planning_due_in_season"] = bool(
+            planning_due
+            and is_in_validity_period(item["start_mmdd"], item["end_mmdd"], planning_due)
+        )
+        if show_all or (planning_due is not None and item["planning_due_in_season"]):
             result.append(item)
     return result
 
