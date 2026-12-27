@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.3"
+APP_VERSION = "20.1.4"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1137,7 +1137,6 @@ def is_in_frequency_period(next_due_str: str, frequency: str, freq_map: dict[str
 
 
 def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, ref_date: date) -> dict:
-    days = 7 if period == "week" else (calendar.monthrange(ref_date.year, ref_date.month)[1] if period == "month" else 365)
     if period == "week":
         period_start_date = ref_date - timedelta(days=ref_date.weekday())
         period_end_date = period_start_date + timedelta(days=6)
@@ -1147,19 +1146,23 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     else:
         period_start_date = ref_date.replace(month=1, day=1)
         period_end_date = ref_date.replace(month=12, day=31)
+    days = (period_end_date - period_start_date).days + 1
 
-    def projected_due_dates(next_due: str, interval: Optional[int]) -> list[str]:
+    def projected_due_dates(
+        next_due: str,
+        interval: Optional[int],
+        start_mmdd: str,
+        end_mmdd: str,
+    ) -> list[str]:
         try:
             due_date = date.fromisoformat(str(next_due)[:10])
         except ValueError:
             return []
-        if interval is not None and interval > 0 and due_date < period_start_date:
-            days_until_period = (period_start_date - due_date).days
-            intervals_to_skip = (days_until_period + interval - 1) // interval
-            due_date += timedelta(days=interval * intervals_to_skip)
+        if due_date < period_start_date or due_date > period_end_date:
+            return []
         due_dates = []
         while due_date <= period_end_date:
-            if due_date >= period_start_date:
+            if is_in_validity_period(start_mmdd, end_mmdd, due_date):
                 due_dates.append(due_date.isoformat())
             if interval is None or interval <= 0:
                 break
@@ -1178,11 +1181,10 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
     bonus_total = 0
     groups_map: dict[str, dict] = {}
     for r in rows:
-        if not is_in_validity_period(r["start_mmdd"], r["end_mmdd"], ref_date):
-            continue
         freq_name = r["frequency"] or "Ponctuel"
         interval = freq_map.get(freq_name)
-        occurrences = max(1, round(days / interval)) if (interval and interval > 0) else 1
+        due_dates = projected_due_dates(r["next_due"], interval, r["start_mmdd"], r["end_mmdd"])
+        occurrences = len(due_dates)
         pts = int(r["points"] or 0)
         cbonus = int(r["child_bonus"] or 0)
         task_base = pts * occurrences
@@ -1194,12 +1196,13 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         grp = groups_map.setdefault(freq_name, {
             "frequency": freq_name,
             "days_interval": interval,
-            "occurrences": occurrences,
+            "occurrences": 0,
             "base_total": 0,
             "bonus_total": 0,
             "total": 0,
             "tasks": [],
         })
+        grp["occurrences"] += occurrences
         grp["base_total"] += task_base
         grp["bonus_total"] += task_bonus
         grp["total"] += task_subtotal
@@ -1211,12 +1214,12 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
             "points": pts,
             "child_bonus": cbonus,
             "occurrences": occurrences,
-            "due_dates": projected_due_dates(r["next_due"], interval),
+            "due_dates": due_dates,
             "subtotal": task_subtotal,
         })
     weighted_bonus = round(bonus_total * (bonus_percent / 100.0))
     raw_total = base_total + weighted_bonus
-    potential_points = max(raw_total, 100)
+    potential_points = raw_total
     by_frequency = sorted(
         groups_map.values(),
         key=lambda g: (999999 if g["days_interval"] is None else int(g["days_interval"]), g["frequency"].lower()),
@@ -1228,7 +1231,7 @@ def compute_potential_breakdown_for_date(conn: sqlite3.Connection, period: str, 
         "period_end": period_end_date.isoformat(),
         "potential_points": potential_points,
         "raw_total": raw_total,
-        "min_floor_applied": raw_total < 100,
+        "min_floor_applied": False,
         "base_points": base_total,
         "bonus_points": bonus_total,
         "weighted_bonus_points": weighted_bonus,
@@ -1250,7 +1253,7 @@ def compute_month_targets_for_date(conn: sqlite3.Connection, ref_date: date) -> 
             "base_points": int(breakdown["base_points"]),
             "bonus_points": int(breakdown["bonus_points"]),
             "child_bonus_potential_percent": int(breakdown["child_bonus_potential_percent"]),
-            "target_points": round(potential * int(r["target_percent"]) / 100),
+            "target_points": max(1, round(potential * int(r["target_percent"]) / 100)) if potential > 0 else 0,
         }
         for r in rewards
     ]
@@ -2273,11 +2276,12 @@ def dashboard(period: str = Query(default="week", pattern="^(week|month|year)$")
     scheduled_rewards, is_explicit_schedule = get_scheduled_rewards(conn, period, pkey)
     rewards = []
     for r in scheduled_rewards:
-        target_pts = round(potential * int(r["target_percent"]) / 100)
-        unlocked = total_family >= target_pts
+        target_pts = max(1, round(potential * int(r["target_percent"]) / 100)) if potential > 0 else 0
+        unlocked = potential > 0 and total_family >= target_pts
         if unlocked:
             conn.execute("INSERT OR IGNORE INTO reward_claims(reward_id, period, period_key, reached_at) VALUES(?, ?, ?, ?)", (r["id"], period, pkey, now_iso()))
-        rewards.append({**r, "target_points": target_pts, "potential_points": potential, "unlocked": unlocked, "progress_percent": min(100, round((total_family / max(1, target_pts)) * 100))})
+        progress_percent = min(100, round((total_family / target_pts) * 100)) if target_pts > 0 else 0
+        rewards.append({**r, "target_points": target_pts, "potential_points": potential, "unlocked": unlocked, "progress_percent": progress_percent})
     conn.commit()
     claims = conn.execute("SELECT c.id, c.reward_id, c.period, c.period_key, c.reached_at, c.validated_at, r.label, COALESCE(r.icon, 'trophy') AS icon, r.target_percent, v.name AS validated_by FROM reward_claims c JOIN reward_thresholds r ON r.id = c.reward_id LEFT JOIN members v ON v.id = c.validated_by ORDER BY c.reached_at DESC LIMIT 30").fetchall()
     pending = conn.execute("SELECT l.*, m.name AS member_name, COALESCE(t.icon, CASE WHEN l.is_initiative = 1 THEN 'sparkle' ELSE 'broom' END) AS icon FROM completion_logs l JOIN members m ON m.id = l.member_id LEFT JOIN tasks t ON t.id = l.task_id WHERE l.status = 'pending' ORDER BY l.created_at DESC").fetchall()

@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.3</title>
+  <title>MaisonScore v20.1.4</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -844,7 +844,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.3</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.4</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1440,7 +1440,7 @@
         Base : <strong>${basePts} pts</strong> + Bonus enfant pondéré (${pct}% de ${bonusPts} pts) : <strong>${weightedBonus} pts</strong> = <strong>${rawTotal} pts</strong>${breakdown.min_floor_applied ? ` → plancher appliqué : <strong>${potPts} pts</strong>` : ''}
       </div>
       <div class="item-meta" style="margin-top:0;">
-        Somme des tâches actives sur la période (${breakdown.period_days || 0} jours), groupées par fréquence. Occurrences = arrondi(jours / intervalle), minimum 1.
+        Somme des échéances prévues pendant la période (${breakdown.period_days || 0} jours), groupées par fréquence. Chaque échéance compte pour une occurrence.
       </div>
     `;
     const groups = breakdown.by_frequency || [];
@@ -1482,7 +1482,7 @@
               <span class="zone-caret">▾</span>
               <span>${escapeHtml(g.frequency)}</span>
               <span class="badge">${(g.tasks || []).length} tâche(s)</span>
-              <span class="value-row-sub">${intervalLabel} • ×${g.occurrences}</span>
+              <span class="value-row-sub">${intervalLabel} • ${g.occurrences} occurrence(s)</span>
             </div>
             <span style="color:var(--accent);font-weight:800;">${g.total} pts</span>
           </div>
@@ -1512,7 +1512,7 @@
       ? `Période : ${formatShortDate(breakdown.period_start)} – ${formatShortDate(breakdown.period_end)}. `
       : '';
     document.getElementById('calcTaskModalNote').textContent =
-      `${periodRange}Les dates sont projetées à partir de la prochaine échéance connue et de l’intervalle de la fréquence. Le nombre d’occurrences indiqué reste celui de la formule de l’objectif.`;
+      `${periodRange}Les dates sont projetées à partir de la prochaine échéance connue et de l’intervalle de la fréquence. Seules les échéances affichées dans la période sont comptées dans l’objectif.`;
     document.getElementById('calcTaskModal').classList.remove('hidden');
   }
   function closeCalcTaskModal() { document.getElementById('calcTaskModal').classList.add('hidden'); }
@@ -1678,18 +1678,30 @@
 
     const next = data.rewards.find(r => !r.unlocked);
     if (next) {
-      const missing = Math.max(0, next.target_points - data.total_family);
-      document.getElementById('familyBar').style.width = `${Math.min(100, Math.round((data.total_family / Math.max(1, next.target_points)) * 100))}%`;
-      document.getElementById('nextRewardText').textContent = `Prochain : "${next.label}" — plus que ${missing} pts`;
-    } else { document.getElementById('familyBar').style.width = '100%'; document.getElementById('nextRewardText').textContent = 'Tous les challenges atteignables sont débloqués !'; }
+      if (data.potential_points <= 0) {
+        document.getElementById('familyBar').style.width = '0%';
+        document.getElementById('nextRewardText').textContent = 'Aucune activité planifiée sur cette période.';
+      } else {
+        const missing = Math.max(0, next.target_points - data.total_family);
+        document.getElementById('familyBar').style.width = `${Math.min(100, Math.round((data.total_family / Math.max(1, next.target_points)) * 100))}%`;
+        document.getElementById('nextRewardText').textContent = `Prochain : "${next.label}" — plus que ${missing} pts`;
+      }
+    } else if (data.potential_points <= 0) {
+      document.getElementById('familyBar').style.width = '0%';
+      document.getElementById('nextRewardText').textContent = 'Aucune activité planifiée sur cette période.';
+    } else {
+      document.getElementById('familyBar').style.width = '100%';
+      document.getElementById('nextRewardText').textContent = 'Tous les challenges atteignables sont débloqués !';
+    }
 
     document.getElementById('leaderboard').innerHTML = data.leaderboard.map((m, i) => `
       <div class="list-item"><div class="item-main"><strong>#${i + 1}</strong>${renderEntityIcon(m.icon || 'memoji_1', 'avatar', m.color || '#10b981')}<span>${escapeHtml(m.name)}</span><span class="badge ${m.role}">${m.role}</span></div><strong style="color:var(--accent)">${m.score} pts</strong></div>
     `).join('');
 
     const isAdmin = currentUser.role === 'admin', isAdult = isAdmin || currentUser.role === 'parent';
+    const hasPotential = data.potential_points > 0;
     document.getElementById('rewardsList').innerHTML = data.rewards.map(r => {
-      const pct = Math.max(0, Math.min(100, r.progress_percent ?? Math.round((data.total_family / Math.max(1, r.target_points)) * 100)));
+      const pct = hasPotential ? Math.max(0, Math.min(100, r.progress_percent ?? Math.round((data.total_family / Math.max(1, r.target_points)) * 100))) : 0;
       const missing = Math.max(0, r.target_points - data.total_family);
       return `
       <div class="challenge-row">
@@ -1697,9 +1709,9 @@
         <div class="challenge-body">
           <div class="challenge-top"><strong>${escapeHtml(r.label)}</strong><span class="challenge-pct">${pct}%</span></div>
           <div class="challenge-bar-wrap"><div class="challenge-bar" style="width:${pct}%"></div></div>
-          <div class="challenge-sub"><span>${Math.min(data.total_family, r.target_points)} / ${r.target_points} pts</span><span>${r.unlocked ? 'Objectif atteint' : (data.total_family > 0 ? `Plus que ${missing} pts` : '')}</span></div>
+          <div class="challenge-sub"><span>${hasPotential ? `${Math.min(data.total_family, r.target_points)} / ${r.target_points} pts` : 'Aucune activité planifiée sur cette période'}</span><span>${r.unlocked ? 'Objectif atteint' : (hasPotential && data.total_family > 0 ? `Plus que ${missing} pts` : '')}</span></div>
         </div>
-        <div class="item-actions"><span class="badge ${r.unlocked ? 'done' : ''}">${r.unlocked ? 'Débloqué' : 'En cours'}</span></div>
+        <div class="item-actions"><span class="badge ${r.unlocked ? 'done' : ''}">${r.unlocked ? 'Débloqué' : (hasPotential ? 'En cours' : 'Sans objectif')}</span></div>
       </div>`;
     }).join('') || '<p class="item-meta">Aucun challenge configuré pour cette période.</p>';
 
