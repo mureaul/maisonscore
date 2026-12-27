@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.0.2"
+APP_VERSION = "20.0.3"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -952,6 +952,7 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
             "points": int(r["points"] or 0),
             "start_mmdd": r["start_mmdd"] or "01-01",
             "end_mmdd": r["end_mmdd"] or "12-31",
+            "icon": r["icon"] or "broom",
             "is_constrained": bool(r["is_constrained"]),
             "old_due": due,
         })
@@ -1030,19 +1031,24 @@ def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 
                 "id": t["id"],
                 "title": t["title"],
                 "zone": t["zone"],
+                "frequency": t["frequency"],
                 "points": t["points"],
+                "icon": t.get("icon") or "broom",
                 "is_constrained": t["is_constrained"],
                 "in_season": is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d),
             }
             for t in tasks_meta
             if working_dues[t["id"]] == d
         ]
+        constrained_count = sum(1 for dt in day_tasks if dt["is_constrained"])
         days_series.append({
             "date": d.isoformat(),
             "weekday": ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][d.weekday()],
             "before_points": before_loads.get(d, 0),
             "after_points": after_loads_map.get(d, 0),
             "task_count": len(day_tasks),
+            "constrained_count": constrained_count,
+            "has_constrained": constrained_count > 0,
             "tasks": day_tasks,
         })
 

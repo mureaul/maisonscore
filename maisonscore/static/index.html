@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.0.2</title>
+  <title>MaisonScore v20.0.3</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -414,9 +414,13 @@
     .rebalance-metric { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; }
     .rebalance-metric strong { color: var(--accent); font-size: 0.96rem; }
     .rebalance-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
-    .rebalance-day { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px; min-height: 76px; display: flex; flex-direction: column; gap: 4px; }
-    .rebalance-day.is-today { border-color: var(--accent); }
-    .rebalance-day-head { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+    .rebalance-day { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px; min-height: 76px; display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer; transition: transform 0.12s, border-color 0.15s, background 0.15s; color: var(--text); font-family: inherit; }
+    .rebalance-day:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.10); transform: translateY(-1px); }
+    .rebalance-day.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.45); }
+    .rebalance-day.has-constrained { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.06); }
+    .rebalance-day-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+    .rebalance-star { color: var(--amber); font-size: 0.85rem; line-height: 1; display: inline-flex; align-items: center; gap: 2px; }
+    .rebalance-day-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: auto; }
     .rebalance-day-pts { font-size: 0.82rem; font-weight: 800; color: var(--text); }
     .rebalance-day-delta { font-size: 0.68rem; color: var(--amber); }
     .rebalance-changes { margin-top: 12px; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
@@ -794,7 +798,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.2</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.3</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1053,6 +1057,20 @@
     <div class="modal-msg" id="celMsg"></div>
     <div class="modal-pts" id="celPts"></div>
     <div><button type="button" class="primary" onclick="closeCelebrate()">Super, merci !</button></div>
+  </div>
+</div>
+
+
+<div id="rebalanceDayModal" class="modal-backdrop hidden" onclick="closeRebalanceDayModal()">
+  <div class="modal-box edit-box" onclick="event.stopPropagation()">
+    <h2 id="rebalanceDayModalTitle" style="color:var(--accent);margin-bottom:4px;">Tâches du jour</h2>
+    <div class="item-meta" id="rebalanceDayModalSub" style="margin-bottom:12px;"></div>
+    <div id="rebalanceDayModalList" class="value-list" style="max-height:360px;overflow-y:auto;"></div>
+    <div class="modal-footer">
+      <div class="modal-footer-right">
+        <button type="button" class="secondary" onclick="closeRebalanceDayModal()">Fermer</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1640,13 +1658,57 @@
     document.getElementById('rebalanceCalendarGrid').innerHTML = days.slice(0, 28).map(d => {
       const diff = (d.after_points || 0) - (d.before_points || 0);
       const diffStr = diff === 0 ? '' : (diff > 0 ? `+${diff}` : `${diff}`);
-      return `<div class="rebalance-day ${d.date === rebalancePlan.today ? 'is-today' : ''}" title="${d.tasks.map(t => t.title + ' (' + t.points + ' pts)').join(', ')}"><div class="rebalance-day-head"><span>${d.weekday}</span><span>${d.date.slice(5)}</span></div><div class="rebalance-day-pts">${d.after_points} pts</div><div class="rebalance-day-delta">${diffStr ? `Δ ${diffStr} pts • ` : ''}${d.task_count} tâche(s)</div></div>`;
+      const constrainedCount = Number(d.constrained_count ?? (d.tasks || []).filter(t => t.is_constrained).length);
+      const hasConstrained = constrainedCount > 0;
+      const starHtml = hasConstrained
+        ? `<span class="rebalance-star" title="${constrainedCount} tâche(s) contrainte(s)">★${constrainedCount > 1 ? `<small style="font-size:0.65rem;">${constrainedCount}</small>` : ''}</span>`
+        : '';
+      const tipText = (d.tasks || []).map(t => `${t.is_constrained ? '★ ' : ''}${t.title} (${t.points} pts)`).join(', ') || 'Aucune tâche';
+      return `<button type="button" class="rebalance-day ${d.date === rebalancePlan.today ? 'is-today' : ''} ${hasConstrained ? 'has-constrained' : ''}" onclick="openRebalanceDayModal('${d.date}')" title="${escapeHtml(tipText)}"><div class="rebalance-day-head"><span>${d.weekday}</span><span>${d.date.slice(5)}</span></div><div class="rebalance-day-pts">${d.after_points} pts</div><div class="rebalance-day-foot"><span class="rebalance-day-delta">${diffStr ? `Δ ${diffStr} pts • ` : ''}${d.task_count} tâche(s)</span>${starHtml}</div></button>`;
     }).join('');
 
     const changes = rebalancePlan.changes || [];
     document.getElementById('rebalanceChangesList').innerHTML = changes.length
       ? changes.map(c => `<div class="value-row static"><div class="value-row-main"><span>${escapeHtml(c.title)}</span><span class="badge">${escapeHtml(c.zone)}</span>${c.season_clamped ? '<span class="badge todo-now">Saison</span>' : ''}</div><div class="value-row-right"><span class="value-row-sub">${c.old_due} → <strong>${c.new_due}</strong> (${c.delta_days > 0 ? '+' : ''}${c.delta_days} j)</span></div></div>`).join('')
       : '<div class="value-row static"><span class="value-row-sub">Aucun déplacement nécessaire, la charge est déjà équilibrée.</span></div>';
+  }
+
+  function openRebalanceDayModal(dateStr) {
+    if (!rebalancePlan) return;
+    const day = (rebalancePlan.days || []).find(d => d.date === dateStr);
+    if (!day) return;
+    const tasksList = day.tasks || [];
+    const constrainedCount = tasksList.filter(t => t.is_constrained).length;
+    document.getElementById('rebalanceDayModalTitle').textContent = `${day.weekday} ${day.date}`;
+    document.getElementById('rebalanceDayModalSub').textContent =
+      `${day.after_points} pts après lissage (avant : ${day.before_points} pts) • ${tasksList.length} tâche(s)` +
+      (constrainedCount ? ` • ★ ${constrainedCount} contrainte(s)` : '');
+    const listEl = document.getElementById('rebalanceDayModalList');
+    if (!tasksList.length) {
+      listEl.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche planifiée ce jour.</span></div>';
+    } else {
+      const sorted = [...tasksList].sort((a, b) => (Number(!!b.is_constrained) - Number(!!a.is_constrained)) || (Number(b.points || 0) - Number(a.points || 0)) || String(a.title || '').localeCompare(String(b.title || ''), 'fr'));
+      listEl.innerHTML = sorted.map(t => `
+        <div class="value-row" onclick="closeRebalanceDayModal(); openEditTask(${t.id});" title="Cliquer pour modifier cette tâche">
+          <div class="value-row-main">
+            ${renderEntityIcon(t.icon || 'broom', 'chore')}
+            <span>${t.is_constrained ? '<span style="color:var(--amber);margin-right:3px;">★</span>' : ''}${escapeHtml(t.title)}</span>
+            <span class="badge">${escapeHtml(t.zone)}</span>
+            ${t.frequency ? `<span class="badge">${escapeHtml(t.frequency)}</span>` : ''}
+            ${t.is_constrained ? '<span class="badge todo-now">★ Contrainte</span>' : ''}
+            ${t.in_season === false ? '<span class="badge">Hors saison</span>' : ''}
+          </div>
+          <div class="value-row-right">
+            <span class="value-row-val">+${t.points} pts</span>
+            <span class="value-row-chevron">›</span>
+          </div>
+        </div>
+      `).join('');
+    }
+    document.getElementById('rebalanceDayModal').classList.remove('hidden');
+  }
+  function closeRebalanceDayModal() {
+    document.getElementById('rebalanceDayModal').classList.add('hidden');
   }
   async function applyGlobalRebalance() {
     if (!rebalancePlan || !rebalancePlan.changes_count) return;
