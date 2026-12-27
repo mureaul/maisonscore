@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "19.1.1"
+APP_VERSION = "20.0.0"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -36,12 +36,9 @@ logger = logging.getLogger("maisonscore")
 app = FastAPI(title="MaisonScore API", version=APP_VERSION)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
-DEFAULT_LEVELS = ["Sous-sol", "RDC", "Premier étage"]
+DEFAULT_LEVELS = ["RDC"]
 DEFAULT_ZONES = [
-    ("Piscine", "RDC"),
-    ("Extérieur", "RDC"),
-    ("Intérieur", "RDC"),
-    ("Technique", "Sous-sol"),
+    ("Cuisine", "RDC"),
 ]
 DEFAULT_FREQUENCIES = [
     ("Quotidien", 1),
@@ -577,6 +574,7 @@ def drop_legacy_season_column(conn: sqlite3.Connection) -> None:
                 points INTEGER NOT NULL DEFAULT 10,
                 child_bonus INTEGER NOT NULL DEFAULT 0,
                 icon TEXT NOT NULL DEFAULT 'broom',
+                is_constrained INTEGER NOT NULL DEFAULT 0,
                 next_due TEXT NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1
             )
@@ -761,6 +759,122 @@ def get_scheduled_rewards(conn: sqlite3.Connection, period: str, period_key: str
 def is_in_validity_period(start_mmdd: str, end_mmdd: str, target: Optional[date] = None) -> bool:
     cur = (target or date.today()).strftime("%m-%d")
     return (start_mmdd <= cur <= end_mmdd) if start_mmdd <= end_mmdd else (cur >= start_mmdd or cur <= end_mmdd)
+
+
+
+
+def _is_daily_or_punctual(frequency: str, days_interval: Optional[int]) -> bool:
+    freq_low = (frequency or "").strip().lower()
+    if days_interval is None or "ponct" in freq_low or "unique" in freq_low:
+        return True
+    if days_interval <= 1 or "quotid" in freq_low:
+        return True
+    return False
+
+
+def _window_bounds_for_interval(interval: int) -> tuple[int, int, int]:
+    """Retourne (min_delta, max_delta, min_anti_stick) pour une fenêtre glissante bornée."""
+    if interval <= 7:
+        # Hebdo : évite dimanche -> lundi (min_delta >= 5, anti-collage strict <= 1)
+        return max(2, interval - 2), interval + 2, 2
+    if interval <= 14:
+        return max(7, interval - 3), interval + 3, 3
+    if interval <= 31:
+        tol = max(3, round(interval * 0.15))
+        return interval - tol, interval + tol, 5
+    tol = max(5, min(21, round(interval * 0.12)))
+    return interval - tol, interval + tol, 7
+
+
+def _load_daily_base_loads(conn: sqlite3.Connection, start_date: date, end_date: date, exclude_task_id: Optional[int] = None) -> dict[date, int]:
+    """Charge journalière (score de base hors bonus enfant) déjà planifiée sur [start_date, end_date]."""
+    loads: dict[date, int] = {}
+    cur = start_date
+    while cur <= end_date:
+        loads[cur] = 0
+        cur += timedelta(days=1)
+
+    rows = conn.execute(
+        "SELECT id, points, next_due, active FROM tasks WHERE active = 1"
+    ).fetchall()
+    for r in rows:
+        if exclude_task_id is not None and int(r["id"]) == int(exclude_task_id):
+            continue
+        try:
+            due = date.fromisoformat(str(r["next_due"])[:10])
+        except ValueError:
+            continue
+        if start_date <= due <= end_date:
+            loads[due] = loads.get(due, 0) + int(r["points"] or 0)
+    return loads
+
+
+def compute_balanced_next_due(
+    conn: sqlite3.Connection,
+    task_id: Optional[int],
+    frequency: str,
+    days_interval: Optional[int],
+    points: int,
+    is_constrained: bool,
+    done_date: date,
+    current_next_due: Optional[date] = None,
+) -> date:
+    """Calcule la prochaine échéance selon une fenêtre glissante bornée et l'équilibrage de charge (semaine lun-dim)."""
+    if not days_interval or days_interval <= 0:
+        return done_date
+    if _is_daily_or_punctual(frequency, days_interval):
+        return done_date + timedelta(days=days_interval)
+
+    nominal_due = done_date + timedelta(days=days_interval)
+    if is_constrained:
+        return nominal_due
+
+    min_d, max_d, min_anti_stick = _window_bounds_for_interval(days_interval)
+    start_cand = done_date + timedelta(days=min_d)
+    end_cand = done_date + timedelta(days=max_d)
+    # Garde-fou : jamais le lendemain (anti-collage strict)
+    earliest_allowed = done_date + timedelta(days=max(2, min_anti_stick))
+    if start_cand < earliest_allowed:
+        start_cand = earliest_allowed
+    if end_cand < start_cand:
+        end_cand = nominal_due
+
+    loads = _load_daily_base_loads(conn, start_cand - timedelta(days=7), end_cand + timedelta(days=7), exclude_task_id=task_id)
+
+    # Moyenne de charge sur la semaine (lundi-dimanche) autour de la date nominale
+    week_start = nominal_due - timedelta(days=nominal_due.weekday())
+    week_loads = [loads.get(week_start + timedelta(days=i), 0) for i in range(7)]
+    avg_week_load = (sum(week_loads) / 7.0) if week_loads else 0.0
+
+    best_date = nominal_due
+    best_cost = float("inf")
+
+    cur = start_cand
+    while cur <= end_cand:
+        delta = (cur - done_date).days
+        diff_nominal = abs(delta - days_interval)
+        day_load = loads.get(cur, 0)
+
+        # Pénalité de charge relative à la moyenne hebdomadaire (score hors bonus enfant)
+        load_excess = max(0.0, (day_load + int(points or 0)) - avg_week_load)
+        load_penalty = (day_load / max(1.0, avg_week_load + 1.0)) * 6.0 + (load_excess * 0.25)
+
+        # Pénalité anti-collage si très proche de done_date
+        stick_penalty = 500.0 if delta <= 1 else (40.0 if delta < min_anti_stick else 0.0)
+
+        # Légère préférence pour éviter de coller une tâche hebdo au dimanche si le lundi suivant est déjà chargé
+        # (la semaine commence le lundi : weekday 0..6)
+        weekend_bias = 0.0
+        if days_interval <= 14 and cur.weekday() == 6:
+            weekend_bias = 1.5
+
+        cost = (diff_nominal * 4.5) + load_penalty + stick_penalty + weekend_bias
+        if cost < best_cost or (cost == best_cost and abs((cur - nominal_due).days) < abs((best_date - nominal_due).days)):
+            best_cost = cost
+            best_date = cur
+        cur += timedelta(days=1)
+
+    return best_date
 
 
 def add_frequency_days(base: date, days_interval: Optional[int]) -> date:
@@ -948,6 +1062,7 @@ def init_db() -> None:
     ensure_column(conn, "tasks", "icon", "TEXT NOT NULL DEFAULT 'broom'")
     ensure_column(conn, "tasks", "start_mmdd", "TEXT NOT NULL DEFAULT '01-01'")
     ensure_column(conn, "tasks", "end_mmdd", "TEXT NOT NULL DEFAULT '12-31'")
+    ensure_column(conn, "tasks", "is_constrained", "INTEGER NOT NULL DEFAULT 0")
     drop_legacy_season_column(conn)
     cur.execute("UPDATE tasks SET icon = 'broom' WHERE icon IS NULL OR icon = ''")
 
@@ -1130,6 +1245,7 @@ class TaskCreate(BaseModel):
     points: int = Field(default=20, ge=5, le=500)
     child_bonus: int = Field(default=0, ge=0, le=200)
     icon: str = Field(default="broom", min_length=1, max_length=64)
+    is_constrained: int = Field(default=0, ge=0, le=1)
     next_due: Optional[str] = None
 
 
@@ -1143,6 +1259,7 @@ class TaskUpdate(BaseModel):
     next_due: str
     start_mmdd: str = Field(default="01-01", pattern=r"^\d{2}-\d{2}$")
     end_mmdd: str = Field(default="12-31", pattern=r"^\d{2}-\d{2}$")
+    is_constrained: int = Field(default=0, ge=0, le=1)
     active: int = Field(default=1, ge=0, le=1)
 
 
@@ -1647,8 +1764,8 @@ def create_task(req: TaskCreate, user: sqlite3.Row = Depends(require_adult)) -> 
     conn = get_conn()
     icon = sanitize_icon(conn, req.icon, "chore")
     cur = conn.execute(
-        "INSERT INTO tasks(title, zone, frequency, start_mmdd, end_mmdd, points, child_bonus, icon, next_due, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        (req.title.strip(), req.zone, req.frequency, req.start_mmdd, req.end_mmdd, req.points, req.child_bonus, icon, req.next_due or date.today().isoformat()),
+        "INSERT INTO tasks(title, zone, frequency, start_mmdd, end_mmdd, points, child_bonus, icon, is_constrained, next_due, active) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+        (req.title.strip(), req.zone, req.frequency, req.start_mmdd, req.end_mmdd, req.points, req.child_bonus, icon, req.is_constrained, req.next_due or date.today().isoformat()),
     )
     conn.commit()
     row = conn.execute("SELECT * FROM tasks WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -1665,8 +1782,8 @@ def update_task(task_id: int, req: TaskUpdate, user: sqlite3.Row = Depends(requi
         raise HTTPException(status_code=404, detail="Tâche introuvable")
     icon = sanitize_icon(conn, req.icon, "chore") if req.icon is not None else existing["icon"]
     conn.execute(
-        "UPDATE tasks SET title = ?, zone = ?, frequency = ?, points = ?, child_bonus = ?, icon = ?, next_due = ?, start_mmdd = ?, end_mmdd = ?, active = ? WHERE id = ?",
-        (req.title.strip(), req.zone, req.frequency, req.points, req.child_bonus, icon, req.next_due, req.start_mmdd, req.end_mmdd, req.active, task_id),
+        "UPDATE tasks SET title = ?, zone = ?, frequency = ?, points = ?, child_bonus = ?, icon = ?, is_constrained = ?, next_due = ?, start_mmdd = ?, end_mmdd = ?, active = ? WHERE id = ?",
+        (req.title.strip(), req.zone, req.frequency, req.points, req.child_bonus, icon, req.is_constrained, req.next_due, req.start_mmdd, req.end_mmdd, req.active, task_id),
     )
     conn.commit()
     conn.close()
@@ -1708,7 +1825,23 @@ def complete_task(req: CompleteRequest, user: sqlite3.Row = Depends(get_current_
             freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
             interval = freq_row["days_interval"] if freq_row else 7
             if interval:
-                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (add_frequency_days(date.today(), interval).isoformat(), task["id"]))
+                is_constr = bool(task["is_constrained"]) if "is_constrained" in task.keys() else False
+                cur_due = None
+                try:
+                    cur_due = date.fromisoformat(str(task["next_due"])[:10])
+                except Exception:
+                    cur_due = None
+                next_d = compute_balanced_next_due(
+                    conn=conn,
+                    task_id=task["id"],
+                    frequency=task["frequency"],
+                    days_interval=interval,
+                    points=int(task["points"] or 0),
+                    is_constrained=is_constr,
+                    done_date=date.today(),
+                    current_next_due=cur_due,
+                )
+                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_d.isoformat(), task["id"]))
             else:
                 conn.execute("UPDATE tasks SET active = 0 WHERE id = ?", (task["id"],))
     cur = conn.execute(
@@ -1735,7 +1868,23 @@ def review_log(log_id: int, action: str = Query(..., pattern="^(approve|reject)$
             freq_row = conn.execute("SELECT days_interval FROM frequencies WHERE name = ?", (task["frequency"],)).fetchone()
             interval = freq_row["days_interval"] if freq_row else 7
             if interval:
-                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (add_frequency_days(date.today(), interval).isoformat(), task["id"]))
+                is_constr = bool(task["is_constrained"]) if "is_constrained" in task.keys() else False
+                cur_due = None
+                try:
+                    cur_due = date.fromisoformat(str(task["next_due"])[:10])
+                except Exception:
+                    cur_due = None
+                next_d = compute_balanced_next_due(
+                    conn=conn,
+                    task_id=task["id"],
+                    frequency=task["frequency"],
+                    days_interval=interval,
+                    points=int(task["points"] or 0),
+                    is_constrained=is_constr,
+                    done_date=date.today(),
+                    current_next_due=cur_due,
+                )
+                conn.execute("UPDATE tasks SET next_due = ? WHERE id = ?", (next_d.isoformat(), task["id"]))
             else:
                 conn.execute("UPDATE tasks SET active = 0 WHERE id = ?", (task["id"],))
     conn.commit()

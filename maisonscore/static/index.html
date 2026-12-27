@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v19.1.1</title>
+  <title>MaisonScore v20.0.0</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -778,7 +778,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v19.1.1</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.0.0</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -935,6 +935,7 @@
       <label class="field-label">au <input id="newTaskEndDate" type="date" /></label>
     </div>
     <div class="form-row"><label class="field-label" style="flex:1 1 100%;">Icône ménagère / entretien<div id="newTaskIconPicker" class="icon-picker"></div></label></div>
+    <div class="form-row"><label class="item-meta" style="cursor:pointer;"><input type="checkbox" id="newTaskConstrained" /> Tâche contrainte (échéance fixe, pas de lissage)</label></div>
     <div class="form-row" style="flex-direction:row;flex-wrap:wrap;">
       <button class="preset" type="button" onclick="setWindowPreset('01-01','12-31')">Toute l'année</button>
       <button class="preset" type="button" onclick="setWindowPreset('05-01','09-30')">Piscine</button>
@@ -966,7 +967,7 @@
       <label class="field-label">au <input id="editTaskEndDate" type="date" /></label>
     </div>
     <div class="form-row"><label class="field-label" style="flex:1 1 100%;">Icône ménagère / entretien<div id="editTaskIconPicker" class="icon-picker"></div></label></div>
-    <div class="form-row"><label class="item-meta" style="cursor:pointer;"><input type="checkbox" id="editTaskActive" /> Active</label></div>
+    <div class="form-row" style="gap:16px;flex-direction:row;flex-wrap:wrap;"><label class="item-meta" style="cursor:pointer;"><input type="checkbox" id="editTaskConstrained" /> Tâche contrainte (échéance fixe)</label><label class="item-meta" style="cursor:pointer;"><input type="checkbox" id="editTaskActive" /> Active</label></div>
     <div class="modal-footer">
       <button type="button" class="danger" id="editTaskDeleteBtn" onclick="deleteTaskFromModal()">Supprimer</button>
       <div class="modal-footer-right">
@@ -1624,6 +1625,7 @@
           const metaHtml = metaBits ? `<div class="task-meta-sub">${metaBits}</div>` : '';
           const badgeBits = [
             isOverdue ? '<span class="badge overdue">En retard</span>' : (isToday ? '<span class="badge todo-now">Aujourd\'hui</span>' : ''),
+            t.is_constrained ? '<span class="badge">Contrainte</span>' : '',
             t.in_season === false ? '<span class="badge">Hors période</span>' : '',
             isPending ? '<span class="badge pending">En attente</span>' : '',
             (isAdult && bonus > 0) ? `<span class="badge bonus-kid">+${bonus} bonus</span>` : '',
@@ -1661,6 +1663,7 @@
     document.getElementById('editTaskFreq').value = t.frequency; document.getElementById('editTaskPoints').value = t.points; document.getElementById('editTaskBonus').value = t.child_bonus || 0;
     document.getElementById('editTaskIcon').value = t.icon || 'broom'; document.getElementById('editTaskDue').value = t.next_due;
     document.getElementById('editTaskStartDate').value = `${yr}-${t.start_mmdd || '01-01'}`; document.getElementById('editTaskEndDate').value = `${yr}-${t.end_mmdd || '12-31'}`;
+    document.getElementById('editTaskConstrained').checked = !!t.is_constrained;
     document.getElementById('editTaskActive').checked = !!t.active; renderIconPicker('editTaskIconPicker', 'editTaskIcon', 'chore');
     document.getElementById('editTaskModal').classList.remove('hidden');
   }
@@ -1673,7 +1676,7 @@
         title: document.getElementById('editTaskTitle').value.trim(), zone: document.getElementById('editTaskZone').value, frequency: document.getElementById('editTaskFreq').value,
         points: parseInt(document.getElementById('editTaskPoints').value, 10), child_bonus: parseInt(document.getElementById('editTaskBonus').value, 10) || 0,
         icon: document.getElementById('editTaskIcon').value || 'broom', next_due: document.getElementById('editTaskDue').value,
-        start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), active: document.getElementById('editTaskActive').checked ? 1 : 0,
+        start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), is_constrained: document.getElementById('editTaskConstrained').checked ? 1 : 0, active: document.getElementById('editTaskActive').checked ? 1 : 0,
       }) });
       closeEditTask(); showToast('Tâche mise à jour'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
     } catch (e) { showToast(e.message); }
@@ -1687,6 +1690,7 @@
         title, zone: document.getElementById('newTaskZone').value, frequency: document.getElementById('newTaskFreq').value,
         start_mmdd: sVal.slice(5), end_mmdd: eVal.slice(5), points: parseInt(document.getElementById('newTaskPoints').value, 10) || 20,
         child_bonus: parseInt(document.getElementById('newTaskBonus').value, 10) || 0, icon: document.getElementById('newTaskIcon').value || 'broom',
+        is_constrained: document.getElementById('newTaskConstrained').checked ? 1 : 0,
         next_due: document.getElementById('newTaskDue').value || new Date().toISOString().split('T')[0],
       }) });
       document.getElementById('newTaskTitle').value = ''; closeAddTask(); showToast('Tâche ajoutée'); await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard()]);
@@ -1897,6 +1901,7 @@
               ${renderEntityIcon(t.icon || 'broom', 'chore')}
               <span>${escapeHtml(t.title)}</span>
               <span class="badge">${escapeHtml(t.frequency)}</span>
+              ${t.is_constrained ? '<span class="badge">Contrainte</span>' : ''}
               <span class="value-row-sub">Éch. ${escapeHtml(t.next_due)} • ${escapeHtml(t.start_mmdd)}→${escapeHtml(t.end_mmdd)}</span>
               ${!t.active ? '<span class="badge rejected">Inactive</span>' : ''}
             </div>
