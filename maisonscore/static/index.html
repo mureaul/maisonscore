@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.14</title>
+  <title>MaisonScore v20.1.15</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -467,7 +467,12 @@
     .structural-timeline-dot.unchanged { background: var(--accent); }
     .structural-timeline-dot.moved { background: var(--amber); }
     .structural-timeline-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 8px; }
-    .structural-timeline-wrap svg { display: block; min-width: 680px; max-width: 100%; height: auto; }
+    .structural-timeline-wrap svg { display: block; min-width: 760px; max-width: 100%; height: auto; }
+    .structural-timeline-wrap .structural-point { cursor: pointer; transition: opacity 0.15s, r 0.15s; }
+    .structural-timeline-wrap.has-selection .structural-point:not(.is-selected) { opacity: 0.2; }
+    .structural-timeline-wrap .structural-point.is-selected { opacity: 1; stroke: #f8fafc; stroke-width: 2.5; }
+    .structural-schedule-row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
+    .structural-schedule-row.is-selected { background: rgba(59, 130, 246, 0.18); box-shadow: inset 3px 0 var(--blue); }
     @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
     .toast {
@@ -864,7 +869,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.14</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.15</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -946,9 +951,10 @@
         <div class="structural-timeline-legend">
           <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
           <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
-          <span>Survolez un point pour voir la tâche, sa zone et sa date.</span>
+          <span>Frise projetée sur 365 jours • lignes pointillées = semaines • survolez un point pour ses détails, cliquez pour isoler la tâche.</span>
         </div>
         <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
+        <p class="item-meta" style="margin-top:8px;">Échéances proposées — cliquez sur une tâche pour mettre en évidence toutes ses occurrences dans la frise.</p>
         <div id="structuralRebalanceChanges" class="rebalance-changes"></div>
       </div>
 
@@ -1996,12 +2002,13 @@
     } catch (e) { showToast(e.message); }
   }
 
-  let structuralRebalancePlan = null;
+  let structuralRebalancePlan = null, selectedStructuralTaskId = null;
   function renderStructuralRebalanceTimeline(plan) {
     const wrap = document.getElementById('structuralRebalanceTimeline');
-    const schedule = (plan.schedule || []).filter(item => item.new_due);
-    if (!schedule.length) {
+    const occurrences = (plan.timeline || []).filter(item => item.date);
+    if (!occurrences.length) {
       wrap.innerHTML = '<p class="item-meta">Aucune échéance structurelle à représenter.</p>';
+      wrap.classList.remove('has-selection');
       return;
     }
 
@@ -2010,10 +2017,11 @@
       return Date.UTC(year, month - 1, day) / 86400000;
     };
     const startDate = plan.today;
+    const endDate = plan.timeline_end || `${Number(plan.today.slice(0, 4)) + 1}${plan.today.slice(4)}`;
     const startDay = dayNumber(startDate);
-    const endDay = Math.max(startDay + 1, ...schedule.map(item => dayNumber(item.new_due)));
+    const endDay = Math.max(startDay + 1, dayNumber(endDate));
     const groupsByFrequency = new Map();
-    schedule.forEach(item => {
+    occurrences.forEach(item => {
       if (!groupsByFrequency.has(item.frequency)) {
         groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
       }
@@ -2021,34 +2029,40 @@
     });
     const groups = [...groupsByFrequency.entries()]
       .sort((a, b) => (a[1].interval - b[1].interval) || a[0].localeCompare(b[0], 'fr'));
-    const width = 920, left = 150, right = 22, top = 32, laneHeight = 58, bottom = 38;
+    const width = 1180, left = 165, right = 22, top = 36, laneHeight = 58, bottom = 38;
     const plotWidth = width - left - right;
     const height = top + groups.length * laneHeight + bottom;
-    const xForDay = day => left + ((day - startDay) / (endDay - startDay)) * plotWidth;
-    const axisEnd = new Date(`${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}T12:00:00`);
-    const ticks = [];
+    const xForDay = day => left + (Math.max(0, Math.min(endDay, day)) - startDay) / (endDay - startDay) * plotWidth;
+    const axisEnd = new Date(`${endDate}T12:00:00`);
+    const monthTicks = [];
     let tick = new Date(Number(startDate.slice(0, 4)), Number(startDate.slice(5, 7)) - 1, 1);
-    tick.setMonth(tick.getMonth() + 1);
     while (tick <= axisEnd) {
       const iso = `${tick.getFullYear()}-${String(tick.getMonth() + 1).padStart(2, '0')}-01`;
       const x = xForDay(dayNumber(iso));
-      ticks.push(`<line x1="${x}" y1="${top - 8}" x2="${x}" y2="${height - bottom + 2}" stroke="#334155" stroke-dasharray="3 4"/><text x="${x + 3}" y="${top - 14}" fill="#94a3b8" font-size="10">${tick.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`);
+      monthTicks.push(`<line x1="${x}" y1="${top - 8}" x2="${x}" y2="${height - bottom + 2}" stroke="#475569" stroke-width="1"/><text x="${x + 3}" y="${top - 14}" fill="#cbd5e1" font-size="10">${tick.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`);
       tick.setMonth(tick.getMonth() + 1);
+    }
+    const startWeekday = new Date(`${startDate}T12:00:00`).getDay();
+    const firstMonday = startDay + ((8 - startWeekday) % 7);
+    const weekTicks = [];
+    for (let weekDay = firstMonday; weekDay <= endDay; weekDay += 7) {
+      const x = xForDay(weekDay);
+      weekTicks.push(`<line x1="${x}" y1="${top - 4}" x2="${x}" y2="${height - bottom + 2}" stroke="#64748b" stroke-opacity="0.35" stroke-dasharray="2 4"/>`);
     }
 
     const lanes = groups.map(([frequency, group], groupIndex) => {
       const centerY = top + groupIndex * laneHeight + laneHeight / 2;
-      const sorted = [...group.items].sort((a, b) => a.new_due.localeCompare(b.new_due) || a.title.localeCompare(b.title, 'fr'));
+      const sorted = [...group.items].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'fr'));
       const sameDateCounts = new Map();
       const dots = sorted.map(item => {
-        const x = xForDay(dayNumber(item.new_due));
-        const index = sameDateCounts.get(item.new_due) || 0;
-        sameDateCounts.set(item.new_due, index + 1);
+        const x = xForDay(dayNumber(item.date));
+        const index = sameDateCounts.get(item.date) || 0;
+        sameDateCounts.set(item.date, index + 1);
         const offset = ((index % 5) - 2) * 7;
         const y = centerY + offset;
         const color = item.moved ? '#f59e0b' : '#10b981';
-        const description = `${item.title} — ${item.zone} — ${frequency} — ${item.new_due} — ${item.points} pts${item.moved ? ' — échéance déplacée' : ''}`;
-        return `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="#0f172a" stroke-width="1.5"><title>${escapeHtml(description)}</title></circle>`;
+        const description = `${item.title} — ${item.zone} — ${frequency} — ${item.date} — ${item.points} pts${item.moved ? ' — tâche rééquilibrée' : ''}`;
+        return `<circle class="structural-point" data-structural-task-id="${item.task_id}" cx="${x}" cy="${y}" r="5" fill="${color}" stroke="#0f172a" stroke-width="1.5" role="button" tabindex="0" aria-label="${escapeHtml(description)}"><title>${escapeHtml(description)}</title></circle>`;
       }).join('');
       const y = top + groupIndex * laneHeight;
       return `<line x1="${left}" y1="${y + laneHeight}" x2="${width - right}" y2="${y + laneHeight}" stroke="#334155"/><text x="${left - 12}" y="${centerY + 4}" text-anchor="end" fill="#cbd5e1" font-size="12">${escapeHtml(frequency)} (${sorted.length})</text>${dots}`;
@@ -2056,14 +2070,70 @@
     const startX = xForDay(startDay);
     const endX = xForDay(endDay);
     wrap.innerHTML = `
-      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Frise des échéances prévues par fréquence, de ${startDate} à ${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}">
+      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Frise des occurrences prévues par fréquence, de ${startDate} à ${endDate}">
         <line x1="${left}" y1="${top - 4}" x2="${width - right}" y2="${top - 4}" stroke="#64748b"/>
-        ${ticks.join('')}
+        ${weekTicks.join('')}
+        ${monthTicks.join('')}
         <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
-        <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}</text>
+        <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${endDate}</text>
         ${lanes}
       </svg>
     `;
+    wrap.querySelectorAll('.structural-point[data-structural-task-id]').forEach(point => {
+      point.addEventListener('click', () => selectStructuralTask(point.dataset.structuralTaskId));
+      point.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          selectStructuralTask(point.dataset.structuralTaskId);
+        }
+      });
+    });
+    syncStructuralTaskSelection();
+  }
+
+  function syncStructuralTaskSelection() {
+    const wrap = document.getElementById('structuralRebalanceTimeline');
+    const hasSelection = selectedStructuralTaskId !== null;
+    wrap.classList.toggle('has-selection', hasSelection);
+    document.querySelectorAll('[data-structural-task-id]').forEach(item => {
+      const selected = hasSelection && item.dataset.structuralTaskId === String(selectedStructuralTaskId);
+      item.classList.toggle('is-selected', selected);
+      item.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
+  function selectStructuralTask(taskId) {
+    const nextId = String(taskId);
+    selectedStructuralTaskId = String(selectedStructuralTaskId) === nextId ? null : Number(taskId);
+    syncStructuralTaskSelection();
+  }
+
+  function renderStructuralScheduleList(plan) {
+    const changesList = document.getElementById('structuralRebalanceChanges');
+    const schedule = [...(plan.schedule || [])].sort((a, b) =>
+      a.new_due.localeCompare(b.new_due) || a.frequency.localeCompare(b.frequency, 'fr') || a.title.localeCompare(b.title, 'fr')
+    );
+    if (!schedule.length) {
+      changesList.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche structurelle éligible.</span></div>';
+      return;
+    }
+    changesList.innerHTML = schedule.map(item => `
+      <button type="button" class="value-row structural-schedule-row ${String(selectedStructuralTaskId) === String(item.task_id) ? 'is-selected' : ''}" data-structural-task-id="${item.task_id}" aria-pressed="${String(selectedStructuralTaskId) === String(item.task_id)}">
+        <span class="value-row-main">
+          <span>${escapeHtml(item.title)}</span>
+          <span class="badge">${escapeHtml(item.zone)}</span>
+          <span class="badge">${escapeHtml(item.frequency)}</span>
+          <span class="value-row-sub">${item.points} pts</span>
+        </span>
+        <span class="value-row-right">
+          <span class="value-row-sub">${item.moved ? `${item.old_due} → ${item.new_due}` : `${item.new_due} • inchangée`}</span>
+        </span>
+      </button>
+    `).join('');
+    changesList.querySelectorAll('.structural-schedule-row[data-structural-task-id]').forEach(row => {
+      row.addEventListener('click', () => selectStructuralTask(row.dataset.structuralTaskId));
+    });
+    syncStructuralTaskSelection();
   }
 
   async function loadStructuralRebalancePreview() {
@@ -2080,27 +2150,20 @@
         <div class="rebalance-metric">Fixes (contraintes) : <strong>${plan.constrained_excluded}</strong></div>
         <div class="rebalance-metric">Fréquences plus courtes : <strong>${plan.short_interval_excluded}</strong></div>
       `;
+      const taskIds = new Set((plan.schedule || []).map(item => String(item.task_id)));
+      if (selectedStructuralTaskId !== null && !taskIds.has(String(selectedStructuralTaskId))) {
+        selectedStructuralTaskId = null;
+      }
       renderStructuralRebalanceTimeline(plan);
-      changesList.innerHTML = plan.changes.length
-        ? plan.changes.map(change => `
-            <div class="value-row static">
-              <div class="value-row-main">
-                <span>${escapeHtml(change.title)}</span>
-                <span class="badge">${escapeHtml(change.zone)}</span>
-                <span class="badge">${escapeHtml(change.frequency)}</span>
-                <span class="value-row-sub">${change.points} pts</span>
-              </div>
-              <div class="value-row-right">
-                <span class="value-row-sub">${change.old_due} → <strong>${change.new_due}</strong> (${change.delta_days > 0 ? '+' : ''}${change.delta_days} j)</span>
-              </div>
-            </div>
-          `).join('')
-        : '<div class="value-row static"><span class="value-row-sub">Aucun déplacement proposé.</span></div>';
+      renderStructuralScheduleList(plan);
       button.disabled = !(plan.changes_count > 0);
     } catch (e) {
       structuralRebalancePlan = null;
+      selectedStructuralTaskId = null;
       summary.innerHTML = `<span class="item-meta">${escapeHtml(e.message)}</span>`;
-      document.getElementById('structuralRebalanceTimeline').innerHTML = '';
+      const timeline = document.getElementById('structuralRebalanceTimeline');
+      timeline.innerHTML = '';
+      timeline.classList.remove('has-selection');
       changesList.innerHTML = '';
       button.disabled = true;
     }

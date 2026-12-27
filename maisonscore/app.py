@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.14"
+APP_VERSION = "20.1.15"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1399,14 +1399,44 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         1 for row in rows
         if (frequency_map.get(row["frequency"]) or 0) >= 28 and bool(row["is_constrained"])
     )
+    timeline_end = today + timedelta(days=365)
+    timeline: list[dict] = []
+    for row in candidates:
+        task_id = int(row["id"])
+        interval = int(frequency_map[row["frequency"]])
+        due = override_dues[task_id]
+        old_due = parsed_due(row["next_due"])
+        occurrence_index = 0
+        while due <= timeline_end:
+            if due >= today and is_in_validity_period(
+                row["start_mmdd"] or "01-01",
+                row["end_mmdd"] or "12-31",
+                due,
+            ):
+                timeline.append({
+                    "task_id": task_id,
+                    "title": row["title"],
+                    "zone": row["zone"],
+                    "frequency": row["frequency"],
+                    "days_interval": interval,
+                    "points": int(row["points"] or 0),
+                    "date": due.isoformat(),
+                    "occurrence": occurrence_index,
+                    "moved": override_dues[task_id] != old_due,
+                })
+            due += timedelta(days=interval)
+            occurrence_index += 1
+
     return {
         "today": today.isoformat(),
+        "timeline_end": timeline_end.isoformat(),
         "eligible_count": len(candidates),
         "constrained_excluded": constrained_count,
         "short_interval_excluded": len(rows) - structural_count,
         "changes_count": len(changes),
         "changes": changes,
         "schedule": schedule,
+        "timeline": timeline,
     }
 
 
