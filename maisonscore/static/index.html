@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.13</title>
+  <title>MaisonScore v20.1.14</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -461,6 +461,13 @@
     .rebalance-day-pts { font-size: 0.82rem; font-weight: 800; color: var(--text); }
     .rebalance-day-delta { font-size: 0.68rem; color: var(--amber); }
     .rebalance-changes { margin-top: 12px; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+    .structural-timeline-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 4px; color: var(--muted); font-size: 0.78rem; }
+    .structural-timeline-legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .structural-timeline-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .structural-timeline-dot.unchanged { background: var(--accent); }
+    .structural-timeline-dot.moved { background: var(--amber); }
+    .structural-timeline-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 4px 0 8px; }
+    .structural-timeline-wrap svg { display: block; min-width: 680px; max-width: 100%; height: auto; }
     @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
     .toast {
@@ -857,7 +864,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.13</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.14</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -936,6 +943,12 @@
           gardez le lisseur ci-dessus pour les ajustements à court terme et les retards.
         </p>
         <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
+        <div class="structural-timeline-legend">
+          <span><i class="structural-timeline-dot unchanged"></i>Échéance inchangée</span>
+          <span><i class="structural-timeline-dot moved"></i>Échéance déplacée par l'aperçu</span>
+          <span>Survolez un point pour voir la tâche, sa zone et sa date.</span>
+        </div>
+        <div id="structuralRebalanceTimeline" class="structural-timeline-wrap"></div>
         <div id="structuralRebalanceChanges" class="rebalance-changes"></div>
       </div>
 
@@ -1984,6 +1997,75 @@
   }
 
   let structuralRebalancePlan = null;
+  function renderStructuralRebalanceTimeline(plan) {
+    const wrap = document.getElementById('structuralRebalanceTimeline');
+    const schedule = (plan.schedule || []).filter(item => item.new_due);
+    if (!schedule.length) {
+      wrap.innerHTML = '<p class="item-meta">Aucune échéance structurelle à représenter.</p>';
+      return;
+    }
+
+    const dayNumber = isoDate => {
+      const [year, month, day] = isoDate.split('-').map(Number);
+      return Date.UTC(year, month - 1, day) / 86400000;
+    };
+    const startDate = plan.today;
+    const startDay = dayNumber(startDate);
+    const endDay = Math.max(startDay + 1, ...schedule.map(item => dayNumber(item.new_due)));
+    const groupsByFrequency = new Map();
+    schedule.forEach(item => {
+      if (!groupsByFrequency.has(item.frequency)) {
+        groupsByFrequency.set(item.frequency, { interval: item.days_interval || 0, items: [] });
+      }
+      groupsByFrequency.get(item.frequency).items.push(item);
+    });
+    const groups = [...groupsByFrequency.entries()]
+      .sort((a, b) => (a[1].interval - b[1].interval) || a[0].localeCompare(b[0], 'fr'));
+    const width = 920, left = 150, right = 22, top = 32, laneHeight = 58, bottom = 38;
+    const plotWidth = width - left - right;
+    const height = top + groups.length * laneHeight + bottom;
+    const xForDay = day => left + ((day - startDay) / (endDay - startDay)) * plotWidth;
+    const axisEnd = new Date(`${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}T12:00:00`);
+    const ticks = [];
+    let tick = new Date(Number(startDate.slice(0, 4)), Number(startDate.slice(5, 7)) - 1, 1);
+    tick.setMonth(tick.getMonth() + 1);
+    while (tick <= axisEnd) {
+      const iso = `${tick.getFullYear()}-${String(tick.getMonth() + 1).padStart(2, '0')}-01`;
+      const x = xForDay(dayNumber(iso));
+      ticks.push(`<line x1="${x}" y1="${top - 8}" x2="${x}" y2="${height - bottom + 2}" stroke="#334155" stroke-dasharray="3 4"/><text x="${x + 3}" y="${top - 14}" fill="#94a3b8" font-size="10">${tick.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' })}</text>`);
+      tick.setMonth(tick.getMonth() + 1);
+    }
+
+    const lanes = groups.map(([frequency, group], groupIndex) => {
+      const centerY = top + groupIndex * laneHeight + laneHeight / 2;
+      const sorted = [...group.items].sort((a, b) => a.new_due.localeCompare(b.new_due) || a.title.localeCompare(b.title, 'fr'));
+      const sameDateCounts = new Map();
+      const dots = sorted.map(item => {
+        const x = xForDay(dayNumber(item.new_due));
+        const index = sameDateCounts.get(item.new_due) || 0;
+        sameDateCounts.set(item.new_due, index + 1);
+        const offset = ((index % 5) - 2) * 7;
+        const y = centerY + offset;
+        const color = item.moved ? '#f59e0b' : '#10b981';
+        const description = `${item.title} — ${item.zone} — ${frequency} — ${item.new_due} — ${item.points} pts${item.moved ? ' — échéance déplacée' : ''}`;
+        return `<circle cx="${x}" cy="${y}" r="5" fill="${color}" stroke="#0f172a" stroke-width="1.5"><title>${escapeHtml(description)}</title></circle>`;
+      }).join('');
+      const y = top + groupIndex * laneHeight;
+      return `<line x1="${left}" y1="${y + laneHeight}" x2="${width - right}" y2="${y + laneHeight}" stroke="#334155"/><text x="${left - 12}" y="${centerY + 4}" text-anchor="end" fill="#cbd5e1" font-size="12">${escapeHtml(frequency)} (${sorted.length})</text>${dots}`;
+    }).join('');
+    const startX = xForDay(startDay);
+    const endX = xForDay(endDay);
+    wrap.innerHTML = `
+      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Frise des échéances prévues par fréquence, de ${startDate} à ${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}">
+        <line x1="${left}" y1="${top - 4}" x2="${width - right}" y2="${top - 4}" stroke="#64748b"/>
+        ${ticks.join('')}
+        <text x="${startX}" y="${height - 10}" fill="#94a3b8" font-size="10">${startDate}</text>
+        <text x="${endX}" y="${height - 10}" text-anchor="end" fill="#94a3b8" font-size="10">${schedule.reduce((latest, item) => item.new_due > latest ? item.new_due : latest, startDate)}</text>
+        ${lanes}
+      </svg>
+    `;
+  }
+
   async function loadStructuralRebalancePreview() {
     if (currentUser?.role !== 'admin') return;
     const summary = document.getElementById('structuralRebalanceSummary');
@@ -1998,6 +2080,7 @@
         <div class="rebalance-metric">Fixes (contraintes) : <strong>${plan.constrained_excluded}</strong></div>
         <div class="rebalance-metric">Fréquences plus courtes : <strong>${plan.short_interval_excluded}</strong></div>
       `;
+      renderStructuralRebalanceTimeline(plan);
       changesList.innerHTML = plan.changes.length
         ? plan.changes.map(change => `
             <div class="value-row static">
@@ -2017,6 +2100,7 @@
     } catch (e) {
       structuralRebalancePlan = null;
       summary.innerHTML = `<span class="item-meta">${escapeHtml(e.message)}</span>`;
+      document.getElementById('structuralRebalanceTimeline').innerHTML = '';
       changesList.innerHTML = '';
       button.disabled = true;
     }

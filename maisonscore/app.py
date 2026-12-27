@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.13"
+APP_VERSION = "20.1.14"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MAISONSCORE_DATA_DIR", str(BASE_DIR / "data")))
@@ -1343,6 +1343,7 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     ])
     override_dues: dict[int, date] = {}
     changes: list[dict] = []
+    schedule: list[dict] = []
 
     def parsed_due(value: object) -> date:
         try:
@@ -1368,6 +1369,17 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
             score_cutoff=score_cutoff,
         )
         override_dues[task_id] = new_due
+        schedule.append({
+            "task_id": task_id,
+            "title": row["title"],
+            "zone": row["zone"],
+            "frequency": row["frequency"],
+            "days_interval": interval,
+            "points": int(row["points"] or 0),
+            "old_due": old_due.isoformat(),
+            "new_due": new_due.isoformat(),
+            "moved": new_due != old_due,
+        })
         if new_due != old_due:
             changes.append({
                 "task_id": task_id,
@@ -1394,6 +1406,7 @@ def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
         "short_interval_excluded": len(rows) - structural_count,
         "changes_count": len(changes),
         "changes": changes,
+        "schedule": schedule,
     }
 
 
