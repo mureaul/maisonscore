@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.9</title>
+  <title>MaisonScore v20.1.10</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -379,6 +379,12 @@
     .value-row-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .value-row-val { font-weight: 800; color: var(--accent); font-size: 0.88rem; }
     .value-row-chevron { color: var(--muted); font-size: 0.95rem; }
+    .calc-due-row.calc-due-overdue { border-left: 3px solid var(--danger); background: rgba(239, 68, 68, 0.08); }
+    .calc-due-row.calc-due-overdue .value-row-val { color: #fca5a5; }
+    .calc-due-row.calc-due-actual .value-row-val { color: var(--accent); }
+    .calc-due-row.calc-due-today { border-left: 3px solid var(--amber); background: rgba(245, 158, 11, 0.08); }
+    .calc-due-row.calc-due-today .value-row-val { color: #fcd34d; }
+    .calc-due-row.calc-due-future .value-row-val { color: var(--muted); }
 
     .bonus-setting-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
     .bonus-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1 1 320px; }
@@ -844,7 +850,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.9</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.10</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -1523,10 +1529,16 @@
     document.getElementById('calcTaskModalSub').textContent =
       `${task.zone} • ${group.frequency} • ${task.occurrences} occurrence(s) calculée(s) • ${task.subtotal} pts`;
     const dates = task.due_dates || [];
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     document.getElementById('calcTaskModalList').innerHTML = dates.length
       ? dates.map((dueDate, index) => {
-        const label = dueDate.source === 'actual' ? 'Réalisée' : (dueDate.source === 'overdue' ? 'En retard' : 'Projetée');
-        return `<div class="value-row static"><span class="value-row-main">${label} • échéance ${index + 1}</span><span class="value-row-val">${formatShortDate(dueDate.date)}</span></div>`;
+        const isActual = dueDate.source === 'actual';
+        const isOverdue = !isActual && (dueDate.source === 'overdue' || dueDate.date < today);
+        const isToday = !isActual && !isOverdue && dueDate.date === today;
+        const state = isActual ? 'actual' : (isOverdue ? 'overdue' : (isToday ? 'today' : 'future'));
+        const label = isActual ? 'Réalisée' : (isOverdue ? 'En retard' : 'Projetée');
+        return `<div class="value-row static calc-due-row calc-due-${state}"><span class="value-row-main">${label} • échéance ${index + 1}</span><span class="value-row-val">${formatShortDate(dueDate.date)}</span></div>`;
       }).join('')
       : '<div class="value-row static"><span class="value-row-main">Aucune échéance prévue dans cette période.</span></div>';
     const periodRange = breakdown.period_start && breakdown.period_end
