@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.27"
+APP_VERSION = "20.1.28"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1443,189 +1443,6 @@ def compute_balanced_next_due(
     return clamped_best
 
 
-def compute_global_rebalance_plan(conn: sqlite3.Connection, horizon_days: int = 35, include_overdue: bool = True) -> dict:
-    today = date.today()
-    freq_map = get_frequency_map(conn)
-    tol_map = get_frequency_tolerance_map(conn)
-    rows = conn.execute(
-        """
-        SELECT id, title, zone, frequency, points, child_bonus, icon, start_mmdd, end_mmdd,
-               COALESCE(is_constrained, 0) AS is_constrained, next_due, active
-        FROM tasks WHERE active = 1
-        ORDER BY next_due ASC, points DESC, id ASC
-        """
-    ).fetchall()
-
-    working_dues: dict[int, date] = {}
-    tasks_meta: list[dict] = []
-    for r in rows:
-        tid = int(r["id"])
-        try:
-            due = date.fromisoformat(str(r["next_due"])[:10])
-        except ValueError:
-            due = today
-        working_dues[tid] = due
-        tasks_meta.append({
-            "id": tid,
-            "title": r["title"],
-            "zone": r["zone"],
-            "frequency": r["frequency"],
-            "days_interval": freq_map.get(r["frequency"]),
-            "points": int(r["points"] or 0),
-            "start_mmdd": r["start_mmdd"] or "01-01",
-            "end_mmdd": r["end_mmdd"] or "12-31",
-            "icon": r["icon"] or "broom",
-            "is_constrained": bool(r["is_constrained"]),
-            "old_due": due,
-        })
-
-    daily_tasks = [
-        t for t in tasks_meta
-        if t["days_interval"] == 1 or "quotid" in (t["frequency"] or "").strip().lower()
-    ]
-    daily_task_ids = {t["id"] for t in daily_tasks}
-
-    before_loads = {today + timedelta(days=i): 0 for i in range(horizon_days)}
-    for t in tasks_meta:
-        if t["id"] in daily_task_ids:
-            for i in range(horizon_days):
-                d = today + timedelta(days=i)
-                if is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d):
-                    before_loads[d] += t["points"]
-        else:
-            d = t["old_due"]
-            if d in before_loads:
-                before_loads[d] += t["points"]
-
-    changes: list[dict] = []
-    candidates = [t for t in tasks_meta if not t["is_constrained"] and t["days_interval"] and not _is_daily_or_punctual(t["frequency"], t["days_interval"])]
-    candidates.sort(key=lambda t: (-t["points"], t["old_due"], t["id"]))
-
-    for t in candidates:
-        tid = t["id"]
-        old_due = t["old_due"]
-        is_overdue = old_due < today
-        if is_overdue and not include_overdue:
-            continue
-
-        anchor = today if is_overdue else old_due
-        interval = int(t["days_interval"])
-        if is_overdue:
-            win_start = today
-            win_end = today + timedelta(days=min(14, max(5, interval)))
-        else:
-            custom_tol = tol_map.get(t["frequency"])
-            tol = max(0, int(custom_tol)) if custom_tol is not None else (2 if interval <= 7 else (3 if interval <= 14 else max(3, min(14, round(interval * 0.15)))))
-            win_start = max(today, old_due - timedelta(days=tol))
-            win_end = old_due + timedelta(days=tol)
-
-        loads = _load_daily_base_loads(conn, win_start - timedelta(days=7), win_end + timedelta(days=7), exclude_task_id=tid, override_dues=working_dues)
-        week_start = anchor - timedelta(days=anchor.weekday())
-        avg_week_load = sum(loads.get(week_start + timedelta(days=i), 0) for i in range(7)) / 7.0
-
-        best_due = old_due
-        best_cost = float("inf")
-        cur = win_start
-        while cur <= win_end:
-            day_load = loads.get(cur, 0)
-            diff_anchor = abs((cur - anchor).days)
-            in_season = is_in_validity_period(t["start_mmdd"], t["end_mmdd"], cur)
-            season_penalty = 0.0 if in_season else 150.0
-            load_excess = max(0.0, (day_load + t["points"]) - avg_week_load)
-            load_penalty = (day_load / max(1.0, avg_week_load + 1.0)) * 7.0 + (load_excess * 0.35)
-            weekend_bias = 1.5 if (interval <= 14 and cur.weekday() == 6) else 0.0
-            cost = (diff_anchor * 3.0) + load_penalty + weekend_bias + season_penalty
-            if cost < best_cost:
-                best_cost = cost
-                best_due = cur
-            cur += timedelta(days=1)
-
-        clamped_due, clamped = _clamp_to_season_window(best_due, t["start_mmdd"], t["end_mmdd"], best_due)
-        if clamped_due != old_due:
-            working_dues[tid] = clamped_due
-            changes.append({
-                "task_id": tid,
-                "title": t["title"],
-                "zone": t["zone"],
-                "frequency": t["frequency"],
-                "points": t["points"],
-                "old_due": old_due.isoformat(),
-                "new_due": clamped_due.isoformat(),
-                "delta_days": (clamped_due - old_due).days,
-                "season_clamped": clamped,
-            })
-
-    after_loads_map: dict[date, int] = {today + timedelta(days=i): 0 for i in range(horizon_days)}
-    for t in tasks_meta:
-        if t["id"] in daily_task_ids:
-            for i in range(horizon_days):
-                d = today + timedelta(days=i)
-                if is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d):
-                    after_loads_map[d] += t["points"]
-        else:
-            d = working_dues[t["id"]]
-            if d in after_loads_map:
-                after_loads_map[d] += t["points"]
-
-    days_series = []
-    for i in range(horizon_days):
-        d = today + timedelta(days=i)
-        day_tasks = [
-            {
-                "id": t["id"],
-                "title": t["title"],
-                "zone": t["zone"],
-                "frequency": t["frequency"],
-                "points": t["points"],
-                "icon": t.get("icon") or "broom",
-                "is_constrained": t["is_constrained"],
-                "in_season": is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d),
-            }
-            for t in tasks_meta
-            if (
-                (t["id"] in daily_task_ids and is_in_validity_period(t["start_mmdd"], t["end_mmdd"], d))
-                or (t["id"] not in daily_task_ids and working_dues[t["id"]] == d)
-            )
-        ]
-        constrained_count = sum(1 for dt in day_tasks if dt["is_constrained"])
-        days_series.append({
-            "date": d.isoformat(),
-            "weekday": ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][d.weekday()],
-            "before_points": before_loads.get(d, 0),
-            "after_points": after_loads_map.get(d, 0),
-            "task_count": len(day_tasks),
-            "constrained_count": constrained_count,
-            "has_constrained": constrained_count > 0,
-            "tasks": day_tasks,
-        })
-
-    before_vals = [x["before_points"] for x in days_series]
-    after_vals = [x["after_points"] for x in days_series]
-    before_avg = sum(before_vals) / max(1, len(before_vals))
-    after_avg = sum(after_vals) / max(1, len(after_vals))
-    before_std = (sum((v - before_avg) ** 2 for v in before_vals) / max(1, len(before_vals))) ** 0.5
-    after_std = (sum((v - after_avg) ** 2 for v in after_vals) / max(1, len(after_vals))) ** 0.5
-
-    return {
-        "today": today.isoformat(),
-        "horizon_days": horizon_days,
-        "include_overdue": include_overdue,
-        "total_active_tasks": len(tasks_meta),
-        "constrained_tasks": sum(1 for t in tasks_meta if t["is_constrained"]),
-        "changes_count": len(changes),
-        "changes": changes,
-        "metrics": {
-            "before_max": max(before_vals) if before_vals else 0,
-            "after_max": max(after_vals) if after_vals else 0,
-            "before_avg": round(before_avg, 1),
-            "after_avg": round(after_avg, 1),
-            "before_std": round(before_std, 1),
-            "after_std": round(after_std, 1),
-        },
-        "days": days_series,
-    }
-
-
 def compute_structural_rebalance_plan(conn: sqlite3.Connection) -> dict:
     today = date.today()
     timeline_end = today + timedelta(days=365)
@@ -1776,10 +1593,6 @@ def add_frequency_days(base: date, days_interval: Optional[int]) -> date:
 
 def get_frequency_map(conn: sqlite3.Connection) -> dict[str, Optional[int]]:
     return {r["name"]: r["days_interval"] for r in conn.execute("SELECT name, days_interval FROM frequencies").fetchall()}
-
-
-def get_frequency_tolerance_map(conn: sqlite3.Connection) -> dict[str, Optional[int]]:
-    return {r["name"]: r["tolerance_days"] for r in conn.execute("SELECT name, tolerance_days FROM frequencies").fetchall()}
 
 
 def period_bounds_for_frequency(
@@ -3133,41 +2946,6 @@ def delete_log(log_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict
     conn.commit()
     conn.close()
     return {"ok": True, "deleted": 1}
-
-
-class RebalanceRequest(BaseModel):
-    horizon_days: int = Field(default=35, ge=7, le=90)
-    include_overdue: bool = True
-    task_ids: Optional[list[int]] = None
-
-
-@app.get("/api/planner/rebalance/preview")
-def rebalance_preview(
-    horizon_days: int = Query(default=35, ge=7, le=90),
-    include_overdue: bool = True,
-    user: sqlite3.Row = Depends(require_adult),
-) -> dict:
-    conn = get_conn()
-    plan = compute_global_rebalance_plan(conn, horizon_days=horizon_days, include_overdue=include_overdue)
-    conn.close()
-    return plan
-
-
-@app.post("/api/planner/rebalance/apply")
-def rebalance_apply(req: RebalanceRequest, user: sqlite3.Row = Depends(require_adult)) -> dict:
-    conn = get_conn()
-    plan = compute_global_rebalance_plan(conn, horizon_days=req.horizon_days, include_overdue=req.include_overdue)
-    allowed_ids = set(req.task_ids) if req.task_ids is not None else None
-    applied = []
-    for ch in plan["changes"]:
-        tid = int(ch["task_id"])
-        if allowed_ids is not None and tid not in allowed_ids:
-            continue
-        conn.execute("UPDATE tasks SET next_due = ? WHERE id = ? AND COALESCE(is_constrained, 0) = 0", (ch["new_due"], tid))
-        applied.append(ch)
-    conn.commit()
-    conn.close()
-    return {"ok": True, "applied_count": len(applied), "applied": applied, "metrics": plan["metrics"]}
 
 
 @app.get("/api/planner/structural-rebalance/preview")

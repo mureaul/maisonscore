@@ -10,7 +10,7 @@
   <link rel="manifest" href="/static/manifest.json" />
   <link rel="icon" type="image/svg+xml" href="/static/icon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v=2" />
-  <title>MaisonScore v20.1.27</title>
+  <title>MaisonScore v20.1.28</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --card-2: #162032; --border: #334155;
@@ -450,16 +450,6 @@
     .rebalance-metrics { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
     .rebalance-metric { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font-size: 0.82rem; }
     .rebalance-metric strong { color: var(--accent); font-size: 0.96rem; }
-    .rebalance-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
-    .rebalance-day { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px; min-height: 76px; display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer; transition: transform 0.12s, border-color 0.15s, background 0.15s; color: var(--text); font-family: inherit; }
-    .rebalance-day:hover { border-color: var(--blue); background: rgba(59, 130, 246, 0.10); transform: translateY(-1px); }
-    .rebalance-day.is-today { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(16, 185, 129, 0.45); }
-    .rebalance-day.has-constrained { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.06); }
-    .rebalance-day-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--muted); font-weight: 700; }
-    .rebalance-star { color: var(--amber); font-size: 0.85rem; line-height: 1; display: inline-flex; align-items: center; gap: 2px; }
-    .rebalance-day-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: auto; }
-    .rebalance-day-pts { font-size: 0.82rem; font-weight: 800; color: var(--text); }
-    .rebalance-day-delta { font-size: 0.68rem; color: var(--amber); }
     .rebalance-changes { margin-top: 12px; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
     .structural-timeline-legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0 4px; color: var(--muted); font-size: 0.78rem; }
     .structural-timeline-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -486,8 +476,6 @@
     }
     .structural-schedule-row { width: 100%; min-height: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; }
     .structural-schedule-row.is-selected { background: rgba(59, 130, 246, 0.18); box-shadow: inset 3px 0 var(--blue); }
-    @media (max-width: 640px) { .rebalance-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-
     .toast {
       position: fixed; bottom: 20px; right: 20px; left: auto;
       background: var(--accent); color: #052e16; padding: 10px 16px;
@@ -882,7 +870,7 @@
 
       <div class="card compact-card admin-only-card" style="border-color:var(--accent);" data-admin-group="backups">
         <h2 style="color:var(--accent);">
-          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.27</span></span>
+          <span class="card-title-left">Sauvegarde code source vers GitHub <span class="badge">v20.1.28</span></span>
         </h2>
         <div class="form-row">
           <label class="field-label">Sauvegarde GitHub
@@ -926,26 +914,6 @@
         </div>
       </div>
 
-      <div class="card compact-card" data-admin-group="planner">
-        <h2>
-          <span class="card-title-left">Lisseur / équilibrage de charge (aperçu &amp; calendrier)</span>
-          <div class="card-toolbar" style="flex:0 1 auto;">
-            <select id="rebalanceHorizon" onchange="loadRebalancePreview()" style="min-height:32px;height:32px;font-size:0.8rem;">
-              <option value="21">21 jours</option>
-              <option value="35" selected>35 jours</option>
-              <option value="60">60 jours</option>
-            </select>
-            <label class="item-meta" style="cursor:pointer;margin-top:0;"><input type="checkbox" id="rebalanceIncludeOverdue" checked onchange="loadRebalancePreview()" /> Inclure retards</label>
-            <button type="button" class="secondary" onclick="loadRebalancePreview()">Actualiser</button>
-            <button type="button" class="primary" id="applyRebalanceBtn" onclick="applyGlobalRebalance()">Appliquer le lissage</button>
-          </div>
-        </h2>
-        <div id="rebalanceMetrics" class="rebalance-metrics"></div>
-        <div id="rebalanceChartWrap" class="chart-wrap"></div>
-        <div id="rebalanceCalendarGrid" class="rebalance-cal-grid"></div>
-        <div id="rebalanceChangesList" class="rebalance-changes"></div>
-      </div>
-
       <div class="card compact-card" data-admin-group="planner" style="border-color:var(--blue);">
         <h2>
           <span class="card-title-left">Répartition structurelle du planning <span class="badge admin">Admin</span></span>
@@ -960,7 +928,7 @@
         <p class="item-meta" style="margin-top:0;">
           Optimisation globale des occurrences projetées sur 365 jours pour réduire les semaines et jours disponibles sans tâche, puis équilibrer les points quotidiens.
           Priorité ensuite à maintenir le dimanche sous 60 pts si les tâches fixes le permettent; les gros scores gardent une préférence pour le samedi.
-          Les périodes d'activité et tâches contraintes sont respectées. Le lisseur ci-dessus reste dédié aux ajustements à court terme et aux retards.
+          Les périodes d'activité et les tâches contraintes sont respectées.
         </p>
         <div id="structuralRebalanceSummary" class="rebalance-metrics"></div>
         <p id="structuralRebalanceFilterStatus" class="item-meta" style="margin-top:0;"></p>
@@ -1176,19 +1144,6 @@
     <div class="modal-msg" id="celMsg"></div>
     <div class="modal-pts" id="celPts"></div>
     <div><button type="button" class="primary" onclick="closeCelebrate()">Super, merci !</button></div>
-  </div>
-</div>
-
-<div id="rebalanceDayModal" class="modal-backdrop hidden" onclick="closeRebalanceDayModal()">
-  <div class="modal-box edit-box" onclick="event.stopPropagation()">
-    <h2 id="rebalanceDayModalTitle" style="color:var(--accent);margin-bottom:4px;">Tâches du jour</h2>
-    <div class="item-meta" id="rebalanceDayModalSub" style="margin-bottom:12px;"></div>
-    <div id="rebalanceDayModalList" class="value-list" style="max-height:360px;overflow-y:auto;"></div>
-    <div class="modal-footer">
-      <div class="modal-footer-right">
-        <button type="button" class="secondary" onclick="closeRebalanceDayModal()">Fermer</button>
-      </div>
-    </div>
   </div>
 </div>
 
@@ -1913,120 +1868,6 @@
     return null;
   }
 
-  let rebalancePlan = null;
-  async function loadRebalancePreview() {
-    if (!isAdultUser()) {
-      const card = document.getElementById('rebalanceMetrics')?.closest('.card');
-      if (card) card.classList.add('hidden');
-      return;
-    }
-    const horizon = parseInt(document.getElementById('rebalanceHorizon')?.value || '35', 10);
-    const incOverdue = !!document.getElementById('rebalanceIncludeOverdue')?.checked;
-    try {
-      rebalancePlan = await api(`/api/planner/rebalance/preview?horizon_days=${horizon}&include_overdue=${incOverdue}`);
-      renderRebalanceUI();
-    } catch (e) {
-      document.getElementById('rebalanceChartWrap').innerHTML = `<p class="item-meta">${escapeHtml(e.message)}</p>`;
-    }
-  }
-  function renderRebalanceUI() {
-    if (!rebalancePlan) return;
-    const m = rebalancePlan.metrics || {};
-    document.getElementById('rebalanceMetrics').innerHTML = `
-      <div class="rebalance-metric">Déplacements proposés : <strong>${rebalancePlan.changes_count}</strong></div>
-      <div class="rebalance-metric">Tâches contraintes (fixes) : <strong>${rebalancePlan.constrained_tasks}</strong></div>
-      <div class="rebalance-metric">Pic charge : <strong>${m.before_max ?? 0} → ${m.after_max ?? 0} pts</strong></div>
-      <div class="rebalance-metric">Écart-type : <strong>${m.before_std ?? 0} → ${m.after_std ?? 0}</strong></div>
-    `;
-    const btn = document.getElementById('applyRebalanceBtn');
-    if (btn) btn.disabled = !(rebalancePlan.changes_count > 0);
-
-    const days = rebalancePlan.days || [];
-    const colW = 24, gap = 6, padL = 36, padR = 12, padT = 18, padB = 34, plotH = 110;
-    const width = Math.max(320, padL + padR + days.length * (colW + gap) - gap);
-    const height = padT + padB + plotH;
-    const maxV = Math.max(20, ...days.map(d => Math.max(d.before_points || 0, d.after_points || 0)));
-    const bars = days.map((d, i) => {
-      const x = padL + i * (colW + gap);
-      const bh = ((d.before_points || 0) / maxV) * plotH;
-      const ah = ((d.after_points || 0) / maxV) * plotH;
-      const by = padT + plotH - bh;
-      const ay = padT + plotH - ah;
-      const half = Math.max(4, Math.floor((colW - 2) / 2));
-      return `
-        <rect x="${x}" y="${by}" width="${half}" height="${Math.max(1, bh)}" rx="2" fill="rgba(148,163,184,0.45)"><title>${d.date} Avant: ${d.before_points} pts</title></rect>
-        <rect x="${x + half + 1}" y="${ay}" width="${half}" height="${Math.max(1, ah)}" rx="2" fill="#10b981"><title>${d.date} Après: ${d.after_points} pts</title></rect>
-        <text x="${x + colW / 2}" y="${padT + plotH + 14}" text-anchor="middle" fill="#94a3b8" font-size="9">${d.date.slice(8, 10)}</text>
-      `;
-    }).join('');
-    document.getElementById('rebalanceChartWrap').innerHTML = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><line x1="${padL}" y1="${padT + plotH}" x2="${width - padR}" y2="${padT + plotH}" stroke="#334155"/>${bars}</svg>`;
-
-    document.getElementById('rebalanceCalendarGrid').innerHTML = days.slice(0, 28).map(d => {
-      const diff = (d.after_points || 0) - (d.before_points || 0);
-      const diffStr = diff === 0 ? '' : (diff > 0 ? `+${diff}` : `${diff}`);
-      const constrainedCount = Number(d.constrained_count ?? (d.tasks || []).filter(t => t.is_constrained).length);
-      const hasConstrained = constrainedCount > 0;
-      const starHtml = hasConstrained
-        ? `<span class="rebalance-star" title="${constrainedCount} tâche(s) contrainte(s)">★${constrainedCount > 1 ? `<small style="font-size:0.65rem;">${constrainedCount}</small>` : ''}</span>`
-        : '';
-      const tipText = (d.tasks || []).map(t => `${t.is_constrained ? '★ ' : ''}${t.title} (${t.points} pts)`).join(', ') || 'Aucune tâche';
-      return `<button type="button" class="rebalance-day ${d.date === rebalancePlan.today ? 'is-today' : ''} ${hasConstrained ? 'has-constrained' : ''}" onclick="openRebalanceDayModal('${d.date}')" title="${escapeHtml(tipText)}"><div class="rebalance-day-head"><span>${d.weekday}</span><span>${d.date.slice(5)}</span></div><div class="rebalance-day-pts">${d.after_points} pts</div><div class="rebalance-day-foot"><span class="rebalance-day-delta">${diffStr ? `Δ ${diffStr} pts • ` : ''}${d.task_count} tâche(s)</span>${starHtml}</div></button>`;
-    }).join('');
-
-    const changes = rebalancePlan.changes || [];
-    document.getElementById('rebalanceChangesList').innerHTML = changes.length
-      ? changes.map(c => `<div class="value-row static"><div class="value-row-main"><span>${escapeHtml(c.title)}</span><span class="badge">${escapeHtml(c.zone)}</span>${c.season_clamped ? '<span class="badge todo-now">Saison</span>' : ''}</div><div class="value-row-right"><span class="value-row-sub">${c.old_due} → <strong>${c.new_due}</strong> (${c.delta_days > 0 ? '+' : ''}${c.delta_days} j)</span></div></div>`).join('')
-      : '<div class="value-row static"><span class="value-row-sub">Aucun déplacement nécessaire, la charge est déjà équilibrée.</span></div>';
-  }
-
-  function openRebalanceDayModal(dateStr) {
-    if (!rebalancePlan) return;
-    const day = (rebalancePlan.days || []).find(d => d.date === dateStr);
-    if (!day) return;
-    const tasksList = day.tasks || [];
-    const constrainedCount = tasksList.filter(t => t.is_constrained).length;
-    document.getElementById('rebalanceDayModalTitle').textContent = `${day.weekday} ${day.date}`;
-    document.getElementById('rebalanceDayModalSub').textContent =
-      `${day.after_points} pts après lissage (avant : ${day.before_points} pts) • ${tasksList.length} tâche(s)` +
-      (constrainedCount ? ` • ★ ${constrainedCount} contrainte(s)` : '');
-    const listEl = document.getElementById('rebalanceDayModalList');
-    if (!tasksList.length) {
-      listEl.innerHTML = '<div class="value-row static"><span class="value-row-sub">Aucune tâche planifiée ce jour.</span></div>';
-    } else {
-      const sorted = [...tasksList].sort((a, b) => (Number(!!b.is_constrained) - Number(!!a.is_constrained)) || (Number(b.points || 0) - Number(a.points || 0)) || String(a.title || '').localeCompare(String(b.title || ''), 'fr'));
-      listEl.innerHTML = sorted.map(t => `
-        <div class="value-row" onclick="closeRebalanceDayModal(); openEditTask(${t.id});" title="Cliquer pour modifier cette tâche">
-          <div class="value-row-main">
-            ${renderEntityIcon(t.icon || 'broom', 'chore')}
-            <span>${t.is_constrained ? '<span style="color:var(--amber);margin-right:3px;">★</span>' : ''}${escapeHtml(t.title)}</span>
-            <span class="badge">${escapeHtml(t.zone)}</span>
-            ${t.frequency ? `<span class="badge">${escapeHtml(t.frequency)}</span>` : ''}
-            ${t.is_constrained ? '<span class="badge todo-now">★ Contrainte</span>' : ''}
-            ${t.in_season === false ? '<span class="badge">Hors saison</span>' : ''}
-          </div>
-          <div class="value-row-right">
-            <span class="value-row-val">+${t.points} pts</span>
-            <span class="value-row-chevron">›</span>
-          </div>
-        </div>
-      `).join('');
-    }
-    document.getElementById('rebalanceDayModal').classList.remove('hidden');
-  }
-  function closeRebalanceDayModal() {
-    document.getElementById('rebalanceDayModal').classList.add('hidden');
-  }
-  async function applyGlobalRebalance() {
-    if (!rebalancePlan || !rebalancePlan.changes_count) return;
-    const horizon = parseInt(document.getElementById('rebalanceHorizon')?.value || '35', 10);
-    const incOverdue = !!document.getElementById('rebalanceIncludeOverdue')?.checked;
-    try {
-      const res = await api('/api/planner/rebalance/apply', { method: 'POST', body: JSON.stringify({ horizon_days: horizon, include_overdue: incOverdue }) });
-      showToast(`Lissage appliqué (${res.applied_count} tâche(s) déplacée(s))`);
-      await Promise.all([loadTasks(), loadAdminTasks(), loadDashboard(), loadRebalancePreview()]);
-    } catch (e) { showToast(e.message); }
-  }
-
   let structuralRebalancePlan = null, selectedStructuralTaskId = null, structuralTimelineOffset = 0;
   const STRUCTURAL_TIMELINE_WINDOW_DAYS = 90;
 
@@ -2464,7 +2305,7 @@
   async function loadTasks() {
     const query = (currentUser.role === 'admin' && includeOutOfSeason) ? '?include_out_of_season=true' : '';
     const [taskRows, prefRows] = await Promise.all([api(`/api/tasks${query}`), api('/api/preferences')]);
-    tasks = taskRows; prefs = prefRows; renderPreferences(); renderTasks(); await loadRebalancePreview();
+    tasks = taskRows; prefs = prefRows; renderPreferences(); renderTasks();
   }
   function renderPreferences() {
     const card = document.getElementById('prefsCard');
@@ -2965,7 +2806,6 @@
     document.getElementById('rewardsCountBadge').textContent = rewardsAdmin.length;
     document.getElementById('adminRewardsList').innerHTML = rewardsAdmin.map(r => `<div class="value-row" onclick="openMetaModal('reward', 'edit', ${r.id})"><div class="value-row-main">${renderEntityIcon(r.icon || 'trophy', 'challenge')}<span>${escapeHtml(r.label)}</span><span class="badge">${PERIOD_LABELS[r.period] || r.period}</span></div><div class="value-row-right"><span class="value-row-val">${r.target_percent}%</span><span class="value-row-chevron">›</span></div></div>`).join('');
     if (currentUser.role === 'admin') await loadBackupAdmin();
-    if (isAdultUser()) await loadRebalancePreview();
     await loadSchedulePlanner();
   }
 
