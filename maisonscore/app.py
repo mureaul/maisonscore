@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-APP_VERSION = "20.1.26"
+APP_VERSION = "20.1.27"
 StructuralBucket = TypeVar("StructuralBucket", bound=Hashable)
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -1870,6 +1870,11 @@ def planning_due_for_task(
         current += timedelta(days=candidate_step)
     if last_validated:
         candidates = [candidate for candidate in candidates if candidate > last_validated]
+        if days_interval and days_interval >= 28 and next_due > period_end:
+            candidates = [
+                candidate for candidate in candidates
+                if (candidate - last_validated).days > grace_days
+            ]
     return max(candidates) if candidates else None
 
 
@@ -3000,6 +3005,26 @@ def complete_task(req: CompleteRequest, user: sqlite3.Row = Depends(get_current_
             conn.close()
             raise HTTPException(status_code=404, detail="Tâche introuvable")
         task_id, title, zone = task["id"], task["title"], task["zone"]
+        if status in ("approved", "pending"):
+            today_key = datetime.now(timezone.utc).date().isoformat()
+            duplicate = conn.execute(
+                """
+                SELECT 1 FROM completion_logs
+                WHERE task_id = ?
+                  AND (
+                    status = 'pending'
+                    OR (status = 'approved' AND substr(created_at, 1, 10) = ?)
+                  )
+                LIMIT 1
+                """,
+                (task_id, today_key),
+            ).fetchone()
+            if duplicate:
+                conn.close()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cette tâche a déjà été validée ou envoyée aujourd'hui",
+                )
         icon = task["icon"] or "broom"
         points = int(task["points"]) + (int(task["child_bonus"]) if user["role"] == "enfant" else 0)
         minutes = 0
@@ -3096,6 +3121,18 @@ def purge_logs(admin: sqlite3.Row = Depends(require_admin)) -> dict:
     conn.commit()
     conn.close()
     return {"ok": True, "deleted": count}
+
+
+@app.delete("/api/logs/{log_id}")
+def delete_log(log_id: int, admin: sqlite3.Row = Depends(require_admin)) -> dict:
+    conn = get_conn()
+    cursor = conn.execute("DELETE FROM completion_logs WHERE id = ?", (log_id,))
+    if cursor.rowcount == 0:
+        conn.close()
+        raise HTTPException(status_code=404, detail="Action introuvable")
+    conn.commit()
+    conn.close()
+    return {"ok": True, "deleted": 1}
 
 
 class RebalanceRequest(BaseModel):
